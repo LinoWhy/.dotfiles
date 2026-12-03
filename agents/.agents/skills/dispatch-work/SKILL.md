@@ -1,6 +1,7 @@
 ---
 name: dispatch-work
 description: 将已明确的任务派发给本机指定 tmux pane 内的 Agent，通过 tmux 完成信号触发独立验收与返工。只发普通消息时可直接用 scripts/send.sh，发完即止。
+disable-model-invocation: true
 ---
 
 # 派发并验收单轮任务
@@ -19,7 +20,7 @@ description: 将已明确的任务派发给本机指定 tmux pane 内的 Agent�
 ## 派发
 
 1. 解析 pane ID 并固定为 `$target`。运行 `tmux capture-pane` 确认目标空闲且输入框无残留，记录产物初始状态。
-2. 先在后台启动 `tmux wait-for "$channel"` 并记下任务句柄，可附带一次性兜底超时提醒；监听就绪后，将任务正文与末尾的完成信号指令一并通过 `scripts/send.sh` 发送。`$message` 写清要求、目标文件、约束与验收标准。
+2. 先在后台启动 `tmux wait-for "$channel"` 并记下任务句柄；监听就绪后，将任务正文与末尾的完成信号指令一并通过 `scripts/send.sh` 发送。`$message` 写清要求、目标文件、约束与验收标准。
 
    ```bash
    printf '%s\n\n完成或遇阻中断时，必须执行以下命令通知派发方。\ntmux wait-for -S "%s"\n' "$message" "$channel" |
@@ -36,5 +37,5 @@ description: 将已明确的任务派发给本机指定 tmux pane 内的 Agent�
 
 ## 阻塞与收尾
 
-- 派发前目标持续忙碌、同一问题返工满 3 轮无进展、需要交互授权、安全拒答、pane 消失、Agent 退出、环境受限或需用户决策时，按阻塞收尾。宿主无法自动唤醒或等待超时仍无法确认完成时同样处理。
-- 验收通过或阻塞收尾前，按任务句柄检查并清理全部后台 `tmux wait-for` 任务及兜底提醒。仅在验收通过或阻塞时汇报，说明改动与验收结果或阻塞原因。
+- 派发前目标持续忙碌、同一问题返工满 3 轮无进展、需要交互授权、安全拒答、pane 消失、Agent 退出、环境受限、宿主无法自动唤醒或需用户决策时，按阻塞收尾。
+- 验收通过或阻塞收尾前，按任务句柄检查并清理全部后台 `tmux wait-for` 任务。仅在验收通过或阻塞时汇报，说明改动与验收结果或阻塞原因。

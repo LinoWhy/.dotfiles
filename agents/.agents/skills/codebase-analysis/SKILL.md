@@ -24,9 +24,9 @@ Use these capabilities to explore the repository:
 
 ## Understanding
 
-First build a basic understanding of the complete framework: its purpose, major components, and how they interact.
+Build the context needed to answer the current question. For a system-wide architecture analysis, understand the framework as a whole, including its purpose, major components, and how they interact.
 
-Then distinguish upstream framework code from team-customized code. Then focus on the custom layer:
+When the codebase uses an upstream framework, distinguish its code from the team's customizations. Examine:
 
 - Which framework extension points are implemented, and how
 - What features were added beyond the framework baseline
@@ -34,7 +34,7 @@ Then distinguish upstream framework code from team-customized code. Then focus o
 
 ## Output
 
-Start with an **architecture overview** that covers the following views before diving into individual components:
+Start with an **architecture overview** before diving into individual components. Select the views below that fit the target system:
 
 - **Component view**: major modules, their responsibilities, and dependencies
 - **Runtime view**: execution sequences, initialization order, control flow across components

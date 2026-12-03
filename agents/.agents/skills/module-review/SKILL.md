@@ -1,6 +1,7 @@
 ---
 name: module-review
-description: Produce a comprehensive module-level code review report for a path or subsystem. Use when the user wants architecture, concurrency, memory, kernel, or API review of a module with a fixed markdown template and written output file.
+description: 对指定模块或子系统执行完整代码评审，并按内置模板输出 Markdown 报告。
+disable-model-invocation: true
 ---
 
 # Module Review

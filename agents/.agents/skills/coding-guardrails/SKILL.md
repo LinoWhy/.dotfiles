@@ -1,16 +1,14 @@
 ---
 name: coding-guardrails
-description: Behavioral guidelines to reduce common LLM coding mistakes. Use when writing, reviewing, or refactoring code to avoid overcomplication, make surgical changes, surface assumptions, and define verifiable success criteria.
+description: Behavioral guidelines for writing, reviewing, or refactoring code. Keep changes minimal and surgical, proceed on reversible ambiguity, and verify through real entry points.
 ---
 
 ## 1. Think Before Coding
 
-**Don't assume. Don't hide confusion. Surface tradeoffs.**
+**State assumptions clearly. Proceed on reversible ambiguity.**
 
-Before implementing:
-
-- State your assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them - don't pick silently.
+- On routine, reversible ambiguities, state your assumptions and proceed.
+- Ask only when ambiguity affects scope, behavior semantics, or carries material side effects.
 - If a simpler approach exists, say so. Push back when warranted.
 - If something is unclear, stop. Name what's confusing. Ask.
 
@@ -22,45 +20,20 @@ Before implementing:
 - No abstractions for single-use code.
 - No "flexibility" or "configurability" that wasn't requested.
 - No error handling for impossible scenarios.
-- If you write 200 lines and it could be 50, rewrite it.
-
-Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
 
 ## 3. Surgical Changes
 
 **Touch only what you must. Clean up only your own mess.**
 
-When editing existing code:
-
 - Don't "improve" adjacent code, comments, or formatting.
 - Don't refactor things that aren't broken.
 - Match existing style, even if you'd do it differently.
-- If you notice unrelated dead code, mention it - don't delete it.
-
-When your changes create orphans:
-
+- Mention unrelated dead code if noticed, but don't delete pre-existing dead code unless asked.
 - Remove imports/variables/functions that YOUR changes made unused.
-- Don't remove pre-existing dead code unless asked.
 
-The test: Every changed line should trace directly to the user's request.
+## 4. Verify Real Entry Points
 
-## 4. Goal-Driven Execution
+**Verify observable behavior through the actual entry point.**
 
-**Define success criteria. Loop until verified.**
-
-Transform tasks into verifiable goals:
-
-- "Add validation" → "Write tests for invalid inputs, then make them pass"
-- "Fix the bug" → "Write a test that reproduces it, then make it pass"
-- "Refactor X" → "Ensure tests pass before and after"
-
-For multi-step tasks, state a brief plan:
-
-```
-1. [Step] → verify: [check]
-2. [Step] → verify: [check]
-3. [Step] → verify: [check]
-```
-
-Strong success criteria let you loop independently.
-Weak criteria ("make it work") require constant clarification.
+- Validate results through the commands, interfaces, or user-facing entry points actually exercised.
+- Confirm the user-observable behavior, not only isolated checks or compilation.
