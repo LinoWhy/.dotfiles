@@ -1,11 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-npx --yes skills@latest add https://github.com/vercel-labs/skills --skill find-skills --yes --global
-npx skills@latest add mattpocock/skills --global
+SKILLS=(
+  "vercel-labs/skills find-skills"
 
-npx --yes skills@latest add plannotator/effective-html --skill html --yes --global
-npx --yes skills@latest add lewislulu/html-ppt-skill --skill html-ppt --yes --global
-npx --yes skills@latest add anthropics/skills --skill frontend-design --yes --global
+  "plannotator/effective-html html"
+  "lewislulu/html-ppt-skill html-ppt"
+  "anthropics/skills frontend-design"
+  "nicobailon/visual-explainer visual-explainer"
+
+  "mattpocock/skills grilling"
+  "mattpocock/skills handoff"
+  "mattpocock/skills teach"
+  "mattpocock/skills retro"
+  "mattpocock/skills writing-for-agents"
+  "mattpocock/skills research"
+  "mattpocock/skills diagnosing-bugs"
+  "mattpocock/skills code-review"
+)
+
+for entry in "${SKILLS[@]}"; do
+  read -r source skill <<<"$entry"
+  npx --yes skills@latest add "$source" --skill "$skill" --yes --global
+done
 
 npx --yes @larksuite/cli@latest install
