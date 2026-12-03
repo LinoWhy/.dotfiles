@@ -3,10 +3,10 @@ set -euo pipefail
 
 SKILLS=(
   "vercel-labs/skills find-skills"
+  "google-gemini/demolab deep-research"
 
   "plannotator/effective-html html"
   "lewislulu/html-ppt-skill html-ppt"
-  "anthropics/skills frontend-design"
   "nicobailon/visual-explainer visual-explainer"
 
   "mattpocock/skills grilling"
@@ -14,7 +14,6 @@ SKILLS=(
   "mattpocock/skills teach"
   "mattpocock/skills retro"
   "mattpocock/skills writing-for-agents"
-  "mattpocock/skills research"
   "mattpocock/skills diagnosing-bugs"
   "mattpocock/skills code-review"
 )
