@@ -157,11 +157,12 @@ local function collect()
         path = "~" .. path:sub(#home + 1)
       end
       local starred = row[9] == "1"
-      local agent_label = row[4] .. (starred and "*" or "") .. (row[8] == "1" and "˚" or "")
+      local agent_label = row[4] .. (row[8] == "1" and "˚" or "")
       table.insert(starred and starred_agents or other_agents, {
         source = source,
         id = row[1],
         location = location,
+        starred_name = starred and row[4],
         cells = { source.label, agent_label, row[5], row[6], path },
       })
     end
@@ -178,6 +179,10 @@ local function label(agent, widths)
     local color = column == 3 and agent.source.color
     if widths[column] then
       value = value .. string.rep(" ", widths[column] - wezterm.column_width(value))
+    end
+    if column == 2 and agent.starred_name then
+      local name = agent.starred_name
+      value = "\27[1;3;4m" .. name .. "\27[22;23;24m" .. value:sub(#name + 1)
     end
     if color then
       table.insert(parts, { Foreground = { Color = color } })
