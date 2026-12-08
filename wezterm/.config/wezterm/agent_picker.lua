@@ -7,6 +7,7 @@ local query = table.concat({
   'test -x "$HOME/.config/tmux/scripts/agent-picker/pick" || exit 0',
   'printf "home\\t%s\\n" "$HOME"',
   "tmux list-clients -F 'client\t#{client_tty}\t#{session_id}\t#{session_name}'",
+  "tmux list-panes -a -f '#{==:#{@agent_picker_starred},1}' -F 'star\t#{pane_id}'",
   '"$HOME/.config/tmux/scripts/agent-picker/pick" --list',
 }, "\n")
 
@@ -116,11 +117,11 @@ local function sources()
 end
 
 local function collect()
-  local agents = {}
+  local starred_agents, other_agents = {}, {}
   for index, source in ipairs(sources()) do
     source.color = colors[(index - 1) % #colors + 1]
     local home
-    local clients, rows, locations = {}, {}, {}
+    local clients, rows, locations, starred = {}, {}, {}, {}
     local ok, output = pcall(run, source, query)
     for line in (ok and output or ""):gmatch("[^\n]+") do
       local fields = {}
@@ -131,6 +132,8 @@ local function collect()
         home = fields[2]
       elseif fields[1] == "client" then
         table.insert(clients, fields)
+      elseif fields[1] == "star" then
+        starred[fields[2]] = true
       elseif fields[1]:sub(1, 1) == "%" then
         table.insert(rows, fields)
       end
@@ -156,15 +159,19 @@ local function collect()
       if path == home or path:sub(1, #home + 1) == home .. "/" then
         path = "~" .. path:sub(#home + 1)
       end
-      table.insert(agents, {
+      local agent_label = row[4] .. (starred[row[1]] and "*" or "") .. (row[8] == "1" and "˚" or "")
+      table.insert(starred[row[1]] and starred_agents or other_agents, {
         source = source,
         id = row[1],
         location = location,
-        cells = { source.label, row[4] .. (row[8] == "1" and "˚" or ""), row[5], row[6], path },
+        cells = { source.label, agent_label, row[5], row[6], path },
       })
     end
   end
-  return agents
+  for _, agent in ipairs(other_agents) do
+    table.insert(starred_agents, agent)
+  end
+  return starred_agents
 end
 
 local function label(agent, widths)

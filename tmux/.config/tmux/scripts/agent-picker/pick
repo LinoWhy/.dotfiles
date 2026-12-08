@@ -27,6 +27,57 @@ build_runtime() {
         }'
 }
 
+build_raw_rows() {
+    runtime_rows=$(build_runtime)
+
+    # Runtime input (TSV):
+    #   pane, pane_id, session_id, window_id, pane_pid, command, target, path
+    #   process, pid, ppid, command
+    # Provider output (TSV): pane_id, session_id, window_id, agent, name, target, path, wrapped
+    for provider in codex claude agy; do
+        printf '%s\n' "$runtime_rows" | "$script_dir/$provider"
+    done
+}
+
+build_rows() {
+    raw_rows=$(build_raw_rows)
+    separator=$(printf '\034')
+
+    {
+        tmux list-panes -a -F "#{pane_id}${separator}#{@agent_picker_starred}" |
+            awk -F "$separator" 'BEGIN { OFS = "\t" } { print "star", $1, $2 }'
+        printf '%s\n' "$raw_rows"
+    } |
+        awk -F '\t' -v OFS='\t' '
+        $1 == "star" {
+            starred[$2] = $3 == "1"
+            next
+        }
+        {
+            if (starred[$1]) {
+                $4 = $4 "*"
+                marked[++marked_count] = $0
+            } else {
+                normal[++normal_count] = $0
+            }
+        }
+        END {
+            for (i = 1; i <= marked_count; i++) print marked[i]
+            for (i = 1; i <= normal_count; i++) print normal[i]
+        }' |
+        "$script_dir/render" "${HOME:-}" "$codex_color" "$claude_color" "$agy_color"
+}
+
+toggle_star() {
+    pane=$1
+    starred=$(tmux show-options -p -t "$pane" -v @agent_picker_starred 2>/dev/null || true)
+    if [ "$starred" = 1 ]; then
+        tmux set-option -p -t "$pane" -u @agent_picker_starred
+    else
+        tmux set-option -p -t "$pane" @agent_picker_starred 1
+    fi
+}
+
 command -v fzf >/dev/null 2>&1 || {
     message 'fzf not found'
     exit 1
@@ -37,32 +88,30 @@ command -v jq >/dev/null 2>&1 || {
 }
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-runtime_rows=$(build_runtime)
-
-raw_rows=$(
-    # Runtime input (TSV):
-    #   pane, pane_id, session_id, window_id, pane_pid, command, target, path
-    #   process, pid, ppid, command
-    # Provider output (TSV): pane_id, session_id, window_id, agent, name, target, path, wrapped
-    for provider in codex claude agy; do
-        printf '%s\n' "$runtime_rows" | "$script_dir/$provider"
-    done
-)
-
-if [ "${1:-}" = --list ]; then
-    printf '%s\n' "$raw_rows"
-    exit 0
-fi
+script_path=$script_dir/$(basename -- "$0")
 
 # Catppuccin Macchiato green, peach and blue.
 codex_color=$(printf '\033[38;2;%d;%d;%dm' 0xA6 0xDA 0x95)
 claude_color=$(printf '\033[38;2;%d;%d;%dm' 0xF5 0xA9 0x7F)
 agy_color=$(printf '\033[38;2;%d;%d;%dm' 0x8A 0xAD 0xF4)
 
-rows=$(
-    printf '%s\n' "$raw_rows" |
-        "$script_dir/render" "${HOME:-}" "$codex_color" "$claude_color" "$agy_color"
-)
+if [ "${1:-}" = --list ]; then
+    build_raw_rows
+    exit 0
+fi
+
+if [ "${1:-}" = --rows ]; then
+    build_rows
+    exit 0
+fi
+
+if [ "${1:-}" = --toggle-star ]; then
+    [ "$#" -eq 2 ] || exit 2
+    toggle_star "$2"
+    exit 0
+fi
+
+rows=$(build_rows)
 
 [ -n "$rows" ] || {
     message 'no agent panes'
@@ -80,6 +129,7 @@ selected=$(
             --cycle \
             --preview='tmux capture-pane -eJp -S -100 -t {1} 2>/dev/null' \
             --preview-window='down,70%,wrap,follow' \
+            --bind="*:execute-silent('$script_path' --toggle-star {1})+reload('$script_path' --rows)" \
             --prompt='agent > ' || true
 )
 [ -n "$selected" ] || exit 0
