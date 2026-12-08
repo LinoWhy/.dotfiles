@@ -8,73 +8,62 @@ message() {
 
 build_runtime() {
     separator=$(printf '\034')
-    format="#{pane_id}${separator}#{session_id}${separator}#{window_id}${separator}#{pane_pid}${separator}#{pane_current_command}${separator}#{session_name}${separator}#{window_index}${separator}#{pane_index}${separator}#{pane_current_path}"
+    format="#{pane_id}${separator}#{session_id}${separator}#{window_id}${separator}#{pane_pid}${separator}#{pane_current_command}${separator}#{session_name}${separator}#{window_index}${separator}#{pane_index}${separator}#{pane_current_path}${separator}#{@agent_picker_starred}"
 
     tmux list-panes -a -F "$format" |
         awk -F "$separator" 'BEGIN { OFS = "\t" }
-        NF == 9 {
+        NF == 10 {
             gsub(/[\t\r\n]/, " ", $5)
             gsub(/[\t\r\n]/, " ", $6)
             gsub(/[\t\r\n]/, " ", $9)
-            print "pane", $1, $2, $3, $4, $5, $6 ":" $7 "." $8, $9
+            print "pane", $1, $2, $3, $4, $5, $6 ":" $7 "." $8, $9, $10
         }'
 
-    ps -axo pid=,ppid=,comm= |
+    LC_ALL=C ps -axo pid=,ppid=,lstart=,comm= |
         awk 'BEGIN { OFS = "\t" }
-        NF >= 3 {
-            gsub(/[\t\r\n]/, " ", $3)
-            print "process", $1, $2, $3
+        NF >= 8 {
+            pid = $1; parent = $2
+            started = $7 "-" $4 "-" $5 "-" $6
+            command = $8
+            for (i = 9; i <= NF; i++) command = command " " $i
+            print "process", pid, parent, command, started
         }'
 }
 
 build_raw_rows() {
     runtime_rows=$(build_runtime)
 
-    # Runtime input (TSV):
-    #   pane, pane_id, session_id, window_id, pane_pid, command, target, path
-    #   process, pid, ppid, command
-    # Provider output (TSV): pane_id, session_id, window_id, agent, name, target, path, wrapped
-    for provider in codex claude agy; do
-        printf '%s\n' "$runtime_rows" | "$script_dir/$provider"
-    done
+    # Providers append the owning agent PID to the eight public list fields.
+    # Join it to the same process snapshot used for pane discovery.
+    {
+        printf '%s\n' "$runtime_rows"
+        for provider in codex claude agy; do
+            printf '%s\n' "$runtime_rows" | "$script_dir/$provider"
+        done
+    } | awk -F '\t' 'BEGIN { OFS = "\t" }
+        $1 == "pane"    { saved[$2] = $9; next }
+        $1 == "process" { started[$2] = $5; next }
+        $1 ~ /^%/ {
+            key = ($9 in started) ? $9 ":" started[$9] : ""
+            $9 = key
+            print $0, (key != "" && saved[$1] == key ? 1 : 0)
+        }'
 }
 
 build_rows() {
-    raw_rows=$(build_raw_rows)
-    separator=$(printf '\034')
-
-    {
-        tmux list-panes -a -F "#{pane_id}${separator}#{@agent_picker_starred}" |
-            awk -F "$separator" 'BEGIN { OFS = "\t" } { print "star", $1, $2 }'
-        printf '%s\n' "$raw_rows"
-    } |
-        awk -F '\t' -v OFS='\t' '
-        $1 == "star" {
-            starred[$2] = $3 == "1"
-            next
-        }
-        {
-            if (starred[$1]) {
-                $4 = $4 "*"
-                marked[++marked_count] = $0
-            } else {
-                normal[++normal_count] = $0
-            }
-        }
-        END {
-            for (i = 1; i <= marked_count; i++) print marked[i]
-            for (i = 1; i <= normal_count; i++) print normal[i]
-        }' |
+    build_raw_rows |
         "$script_dir/render" "${HOME:-}" "$codex_color" "$claude_color" "$agy_color"
 }
 
 toggle_star() {
     pane=$1
+    key=$2
+    [ -n "$key" ] || return 0
     starred=$(tmux show-options -p -t "$pane" -v @agent_picker_starred 2>/dev/null || true)
-    if [ "$starred" = 1 ]; then
+    if [ "$starred" = "$key" ]; then
         tmux set-option -p -t "$pane" -u @agent_picker_starred
     else
-        tmux set-option -p -t "$pane" @agent_picker_starred 1
+        tmux set-option -p -t "$pane" @agent_picker_starred "$key"
     fi
 }
 
@@ -96,7 +85,11 @@ claude_color=$(printf '\033[38;2;%d;%d;%dm' 0xF5 0xA9 0x7F)
 agy_color=$(printf '\033[38;2;%d;%d;%dm' 0x8A 0xAD 0xF4)
 
 if [ "${1:-}" = --list ]; then
-    build_raw_rows
+    if [ "${2:-}" = --stars ]; then
+        build_raw_rows | cut -f1-8,10
+    else
+        build_raw_rows | cut -f1-8
+    fi
     exit 0
 fi
 
@@ -106,8 +99,8 @@ if [ "${1:-}" = --rows ]; then
 fi
 
 if [ "${1:-}" = --toggle-star ]; then
-    [ "$#" -eq 2 ] || exit 2
-    toggle_star "$2"
+    [ "$#" -eq 3 ] || exit 2
+    toggle_star "$2" "$3"
     exit 0
 fi
 
@@ -123,13 +116,13 @@ selected=$(
         fzf \
             --ansi \
             --delimiter='\t' \
-            --with-nth=4.. \
+            --with-nth=5.. \
             --height=100% \
             --layout=reverse \
             --cycle \
             --preview='tmux capture-pane -eJp -S -100 -t {1} 2>/dev/null' \
             --preview-window='down,70%,wrap,follow' \
-            --bind="*:execute-silent('$script_path' --toggle-star {1})+reload('$script_path' --rows)" \
+            --bind="*:execute-silent('$script_path' --toggle-star {1} {4})+reload('$script_path' --rows)" \
             --prompt='agent > ' || true
 )
 [ -n "$selected" ] || exit 0

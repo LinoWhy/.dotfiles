@@ -50,9 +50,9 @@ END {
             sub(/^.*\//, "", command)
             sub(/^-/, "", command)
             wrapped = (tolower(command) == "claude" ? "0" : "1")
-            printf "%s\t%s\t%s\tclaude\t%s\t%s\t%s\t%s\n", \
+            printf "%s\t%s\t%s\tclaude\t%s\t%s\t%s\t%s\t%s\n", \
                 pane, pane_session[pane], pane_window[pane], \
-                session_name[i], pane_target[pane], pane_path[pane], wrapped
+                session_name[i], pane_target[pane], pane_path[pane], wrapped, session_pid[i]
         }
     }
 }'

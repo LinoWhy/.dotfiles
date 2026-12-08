@@ -72,28 +72,32 @@ def main():
             pane, session, window, pid, command, target, path = fields[:7]
             direct = is_agy(command)
             panes[pid] = (pane, session, window, target, path, "0" if direct else "1")
-            if direct:
-                candidates.append(pid)
         elif kind == "process" and len(fields) >= 3:
             pid, parent, command = fields[:3]
             parents[pid] = parent
             if is_agy(command):
                 candidates.append(pid)
 
-    if not candidates:
+    owners = {pid: "" for pid, pane in panes.items() if pane[-1] == "0"}
+    if not candidates and not owners:
         return
     titles = session_titles()
-    matches = {}
+    names, depths = {}, {}
     for pid in candidates:
-        root = pid
+        root, depth = pid, 0
         while root not in panes and root in parents and parents[root] != root:
             root = parents[root]
+            depth += 1
         if root in panes:
-            matches[root] = matches.get(root) or titles.get(pid, "")
+            if root not in depths or depth < depths[root]:
+                owners[root], depths[root] = pid, depth
+            if pid in titles:
+                names.setdefault(root, titles[pid])
 
-    for root, title in matches.items():
+    for root, pid in owners.items():
+        title = names.get(root, "")
         pane, session, window, target, path, wrapped = panes[root]
-        print("\t".join((pane, session, window, "agy", " ".join(title.split()), target, path, wrapped)))
+        print("\t".join((pane, session, window, "agy", " ".join(title.split()), target, path, wrapped, pid)))
 
 
 if __name__ == "__main__":

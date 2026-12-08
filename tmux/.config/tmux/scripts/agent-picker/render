@@ -24,11 +24,7 @@ def pad(value: str, width: int) -> str:
 
 
 def agent_label(row: list[str]) -> str:
-    return row[3] + ("˚" if row[7] == "1" else "")
-
-
-def base_agent(value: str) -> str:
-    return value[:-1] if value.endswith("*") else value
+    return row[3] + ("*" if row[9] == "1" else "") + ("˚" if row[7] == "1" else "")
 
 
 def main() -> int:
@@ -38,7 +34,7 @@ def main() -> int:
 
     for line in sys.stdin:
         fields = line.rstrip("\n").split("\t")
-        if len(fields) != 8 or base_agent(fields[3]) not in colors:
+        if len(fields) != 10 or fields[3] not in colors:
             continue
 
         for index in (4, 5, 6):
@@ -58,8 +54,8 @@ def main() -> int:
     widths = (agent_width,) + tuple(
         max(display_width(row[index]) for row in rows) for index in (4, 5)
     )
-    for row in rows:
-        pane, session, window, agent, name, target, path, _ = row
+    for row in sorted(rows, key=lambda row: row[9] != "1"):
+        pane, session, window, agent, name, target, path, _, key, _ = row
         visible = " │ ".join(
             (
                 pad(agent_label(row), widths[0]),
@@ -68,7 +64,7 @@ def main() -> int:
                 path,
             )
         )
-        print("\t".join((pane, session, window, colors[base_agent(agent)] + visible + RESET)))
+        print("\t".join((pane, session, window, key, colors[agent] + visible + RESET)))
 
     return 0
 

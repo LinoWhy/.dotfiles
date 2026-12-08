@@ -25,6 +25,7 @@ class Pane:
     command: str
     target: str
     path: str
+    agent_pid: str = ""
 
 
 def process_name(command: str) -> str:
@@ -61,11 +62,18 @@ def read_panes() -> list[Pane]:
         for pane in panes_by_pid.values()
         if process_name(pane.command) == "codex"
     }
-    for pid in codex_pids:
+    depths = {}
+    for agent_pid in codex_pids:
+        pid, depth = agent_pid, 0
         while pid not in panes_by_pid and pid in parents and parents[pid] != pid:
             pid = parents[pid]
+            depth += 1
         if pid in panes_by_pid:
             pane = panes_by_pid[pid]
+            # Keep the outer Codex process if it spawns other Codex processes.
+            if pid not in depths or depth < depths[pid]:
+                pane.agent_pid = agent_pid
+                depths[pid] = depth
             panes[pane.pane_id] = pane
 
     return list(panes.values())
@@ -117,6 +125,7 @@ def output(panes: list[Pane]) -> None:
             pane.target,
             pane.path,
             "0" if process_name(pane.command) == "codex" else "1",
+            pane.agent_pid,
         )
         print("\t".join(fields))
 
