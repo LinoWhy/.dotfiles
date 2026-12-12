@@ -37,11 +37,6 @@ local function tab_action(action)
   end)
 end
 
-local function focus_sidebar_and_ime(window)
-  agent_sidebar.focus(window)
-  switch_ime("EN")
-end
-
 local function switch_pane_and_ime(direction)
   return wezterm.action_callback(function(window, pane)
     window:perform_action(act.ActivatePaneDirection(direction), pane)
@@ -134,7 +129,7 @@ local keys = {
   -- tab navigate
   { key = "Tab", mods = "CTRL", action = tab_action(act.ActivateTabRelative(1)) },
   { key = "Tab", mods = "SHIFT|CTRL", action = tab_action(act.ActivateTabRelative(-1)) },
-  { key = "E", mods = "SHIFT|CTRL", action = wezterm.action_callback(focus_sidebar_and_ime) },
+  { key = "E", mods = "SHIFT|CTRL", action = wezterm.action_callback(agent_sidebar.toggle) },
   -- copy & paste
   { key = "C", mods = "SHIFT|CTRL", action = act.CopyTo("Clipboard") },
   { key = "V", mods = "SHIFT|CTRL", action = act.PasteFrom("Clipboard") },

@@ -12,7 +12,7 @@ local shortcuts = {
   { "D", "Group by dir" },
   { "q", "Close sidebars" },
   { "Ctrl+1-9", "Global jump" },
-  { "Ctrl+Shift+E", "Focus" },
+  { "Ctrl+Shift+E", "Toggle" },
   { "Ctrl+Shift+HJKL", "Pane" },
 }
 

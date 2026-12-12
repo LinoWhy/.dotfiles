@@ -169,7 +169,7 @@ local function sync_tab(window, state, tab, is_active)
     state.tabs[tab_key].pane = sidebar:pane_id()
     local active_tab = window:active_tab()
     is_active = active_tab and active_tab:tab_id() == tab_id
-    if is_active and state.focus ~= tab_id then
+    if is_active then
       work_pane:activate()
     end
   end
@@ -189,11 +189,7 @@ local function sync_tab(window, state, tab, is_active)
   elseif is_active and not entry.sent then
     state.active_tab = tab_id
     view.draw(sidebar, entry, data)
-    if state.focus == tab_id then
-      sidebar:activate()
-      state.focus = nil
-      refresh()
-    elseif not next_poll then
+    if not next_poll then
       refresh()
     end
   end
@@ -224,20 +220,18 @@ function M.sync(window)
   end
 end
 
-local function set_open(window, open)
+function M.toggle(window)
   local state_key = window_key(window)
   if not wezterm.GLOBAL[state_key] then
     wezterm.GLOBAL[state_key] = { tabs = {} }
   end
   local state = wezterm.GLOBAL[state_key]
-  state.open = open
+  state.open = not state.open
   state.active_tab = nil
-  state.focus = open and window:active_tab():tab_id() or nil
+  if state.open then
+    refresh()
+  end
   M.sync(window)
-end
-
-function M.focus(window)
-  set_open(window, true)
 end
 
 local function jump(window, agent)
@@ -271,7 +265,7 @@ local function handle_input(window, entry, input)
     return
   end
   if input == "q" then
-    set_open(window, false)
+    M.toggle(window)
     return true
   end
   if input == "D" then
