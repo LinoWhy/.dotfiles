@@ -8,43 +8,44 @@ local platform_modules = {
   ["x86_64-unknown-linux-gnu"] = "linux",
 }
 local platform = require(platform_modules[wezterm.target_triple])
-local switch_ime = platform.switch_ime or nil
+local switch_ime = platform.switch_ime
 local tmux_windows = require("tmux_windows")
-local agent_picker = require("agent_picker")
+local agent_sidebar = require("agent_sidebar")
+agent_sidebar.setup()
 
 wezterm.on("gui-startup", function(cmd)
   local tab, pane, window = wezterm.mux.spawn_window(cmd or {})
   window:gui_window():maximize()
-  if type(switch_ime) == "function" then
-    switch_ime("EN")
-  end
+  switch_ime("EN")
 end)
 
 wezterm.on("gui-attached", function()
-  if type(switch_ime) == "function" then
-    switch_ime("EN")
-  end
+  switch_ime("EN")
 end)
 
 wezterm.on("user-var-changed", function(_, _, name, value)
-  if name == "wez_ime" and type(switch_ime) == "function" then
+  if name == "wez_ime" then
     switch_ime(value)
   end
 end)
 
-local function switch_tab_and_ime(relative)
+local function tab_action(action)
   return wezterm.action_callback(function(window, pane)
-    window:perform_action(act.ActivateTabRelative(relative), pane)
-    if type(switch_ime) == "function" then
-      switch_ime("EN")
-    end
+    window:perform_action(action, pane)
+    agent_sidebar.sync(window)
+    switch_ime("EN")
   end)
 end
 
-local function spawn_tab_and_switch_ime()
+local function focus_sidebar_and_ime(window)
+  agent_sidebar.focus(window)
+  switch_ime("EN")
+end
+
+local function switch_pane_and_ime(direction)
   return wezterm.action_callback(function(window, pane)
-    window:perform_action(act.SpawnTab("CurrentPaneDomain"), pane)
-    if type(switch_ime) == "function" then
+    window:perform_action(act.ActivatePaneDirection(direction), pane)
+    if window:active_pane():pane_id() ~= pane:pane_id() then
       switch_ime("EN")
     end
   end)
@@ -125,26 +126,25 @@ c.use_cap_height_to_scale_fallback_fonts = true
 
 -- Keybindings
 c.disable_default_key_bindings = true
-c.keys = {
+local keys = {
   -- spawn & close
   { key = "N", mods = "SHIFT|CTRL", action = act.SpawnWindow },
-  { key = "T", mods = "SHIFT|CTRL", action = spawn_tab_and_switch_ime() },
+  { key = "T", mods = "SHIFT|CTRL", action = tab_action(act.SpawnTab("CurrentPaneDomain")) },
   { key = "W", mods = "SHIFT|CTRL", action = act.CloseCurrentTab({ confirm = false }) },
   -- tab navigate
-  { key = "Tab", mods = "CTRL", action = switch_tab_and_ime(1) },
-  { key = "Tab", mods = "SHIFT|CTRL", action = switch_tab_and_ime(-1) },
-  { key = "S", mods = "SHIFT|CTRL", action = act.ShowLauncherArgs({ flags = "FUZZY|TABS", title = "Tabs" }) },
-  { key = "A", mods = "SHIFT|CTRL", action = agent_picker.action() },
+  { key = "Tab", mods = "CTRL", action = tab_action(act.ActivateTabRelative(1)) },
+  { key = "Tab", mods = "SHIFT|CTRL", action = tab_action(act.ActivateTabRelative(-1)) },
+  { key = "E", mods = "SHIFT|CTRL", action = wezterm.action_callback(focus_sidebar_and_ime) },
   -- copy & paste
   { key = "C", mods = "SHIFT|CTRL", action = act.CopyTo("Clipboard") },
   { key = "V", mods = "SHIFT|CTRL", action = act.PasteFrom("Clipboard") },
   -- pane & navigate
   { key = "_", mods = "SHIFT|CTRL", action = act.SplitVertical({ domain = "CurrentPaneDomain" }) },
   { key = "|", mods = "SHIFT|CTRL", action = act.SplitHorizontal({ domain = "CurrentPaneDomain" }) },
-  { key = "H", mods = "SHIFT|CTRL", action = act.ActivatePaneDirection("Left") },
-  { key = "L", mods = "SHIFT|CTRL", action = act.ActivatePaneDirection("Right") },
-  { key = "K", mods = "SHIFT|CTRL", action = act.ActivatePaneDirection("Up") },
-  { key = "J", mods = "SHIFT|CTRL", action = act.ActivatePaneDirection("Down") },
+  { key = "H", mods = "SHIFT|CTRL", action = switch_pane_and_ime("Left") },
+  { key = "L", mods = "SHIFT|CTRL", action = switch_pane_and_ime("Right") },
+  { key = "K", mods = "SHIFT|CTRL", action = switch_pane_and_ime("Up") },
+  { key = "J", mods = "SHIFT|CTRL", action = switch_pane_and_ime("Down") },
   -- command palette
   { key = "P", mods = "SHIFT|CTRL", action = act.ActivateCommandPalette },
   -- font size
@@ -159,6 +159,17 @@ c.keys = {
   -- quick select
   { key = "Q", mods = "SHIFT|CTRL", action = act.QuickSelect },
 }
+
+for number = 1, 9 do
+  table.insert(keys, {
+    key = "phys:" .. number,
+    mods = "CTRL",
+    action = wezterm.action_callback(function(window)
+      agent_sidebar.jump_to_number(window, number)
+    end),
+  })
+end
+c.keys = keys
 
 -- Additional quick select patterns
 c.quick_select_patterns = {

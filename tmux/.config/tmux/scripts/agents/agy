@@ -60,25 +60,22 @@ def session_titles():
     return titles
 
 
-def is_agy(command):
-    return Path(command).name.lstrip("-").lower() == "antigravity"
-
-
 def main():
-    panes, parents, candidates = {}, {}, []
+    panes, parents, owners = {}, {}, {}
+    candidates = []
     for line in sys.stdin:
         kind, *fields = line.rstrip("\n").split("\t")
-        if kind == "pane" and len(fields) >= 7:
-            pane, session, window, pid, command, target, path = fields[:7]
-            direct = is_agy(command)
-            panes[pid] = (pane, session, window, target, path, "0" if direct else "1")
-        elif kind == "process" and len(fields) >= 3:
+        if kind == "pane":
+            pane, pid, command = fields[:3]
+            panes[pid] = pane
+            if command == "antigravity":
+                owners[pid] = ""
+        elif kind == "process":
             pid, parent, command = fields[:3]
             parents[pid] = parent
-            if is_agy(command):
+            if command == "antigravity":
                 candidates.append(pid)
 
-    owners = {pid: "" for pid, pane in panes.items() if pane[-1] == "0"}
     if not candidates and not owners:
         return
     titles = session_titles()
@@ -95,9 +92,8 @@ def main():
                 names.setdefault(root, titles[pid])
 
     for root, pid in owners.items():
-        title = names.get(root, "")
-        pane, session, window, target, path, wrapped = panes[root]
-        print("\t".join((pane, session, window, "agy", " ".join(title.split()), target, path, wrapped, pid)))
+        title = " ".join(names.get(root, "").split())
+        print(panes[root], "agy", title, pid, sep="\t")
 
 
 if __name__ == "__main__":

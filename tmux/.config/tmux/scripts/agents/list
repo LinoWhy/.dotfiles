@@ -1,0 +1,44 @@
+#!/usr/bin/env sh
+set -eu
+
+script_dir=$(dirname "$0")
+snapshot=$(
+    sep=$(printf '\034')
+    tmux list-panes -a -F "#{pane_id}${sep}#{pane_pid}${sep}#{pane_current_command}${sep}#{session_id}${sep}#{pane_current_path}${sep}#{@agent_picker_starred}" |
+        awk -F "$sep" 'BEGIN { OFS = "\t" }
+        NF == 6 {
+            gsub(/[\t\r\n]/, " ", $3)
+            gsub(/[\t\r\n]/, " ", $5)
+            sub(/^.*\//, "", $3)
+            sub(/^-/, "", $3)
+            print "pane", $1, $2, tolower($3), $4, $5, $6
+        }'
+
+    LC_ALL=C ps -axo pid=,ppid=,lstart=,comm= |
+        awk 'BEGIN { OFS = "\t" }
+        NF >= 8 {
+            command = $8
+            for (i = 9; i <= NF; i++) command = command " " $i
+            sub(/^.*\//, "", command)
+            sub(/^-/, "", command)
+            print "process", $1, $2, tolower(command), $7 "-" $4 "-" $5 "-" $6
+        }'
+)
+
+tab=$(printf '\t')
+{
+    printf '%s\n' "$snapshot"
+    case "$snapshot" in
+        *"${tab}codex${tab}"*) printf '%s\n' "$snapshot" | "$script_dir/codex" ;;
+    esac
+    printf '%s\n' "$snapshot" | "$script_dir/claude"
+    case "$snapshot" in
+        *"${tab}antigravity${tab}"*) printf '%s\n' "$snapshot" | "$script_dir/agy" ;;
+    esac
+} | awk -F '\t' 'BEGIN { OFS = "\t" }
+    $1 == "pane"    { session[$2] = $5; cwd[$2] = $6; saved[$2] = $7; next }
+    $1 == "process" { started[$2] = $5; next }
+    $1 ~ /^%/ {
+        owner = ($4 in started) ? $4 ":" started[$4] : ""
+        print $1, session[$1], $2, $3, cwd[$1], owner, saved[$1]
+    }'

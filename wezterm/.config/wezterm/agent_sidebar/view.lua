@@ -1,0 +1,221 @@
+local wezterm = require("wezterm")
+
+local M = {}
+local provider_colors = { codex = "32", claude = "38;2;245;169;127", agy = "34" }
+local heading_style = "1;38;2;184;192;224" -- Macchiato Subtext1
+local highlight_bg = ";48;2;54;58;79" -- Macchiato Surface0
+local shortcuts = {
+  { "j/k  ↓/↑", "Move" },
+  { "Enter / click", "Jump" },
+  { "1-9", "Jump by number" },
+  { "p", "Toggle pin" },
+  { "D", "Group by dir" },
+  { "q", "Close sidebars" },
+  { "Ctrl+1-9", "Global jump" },
+  { "Ctrl+Shift+E", "Focus" },
+  { "Ctrl+Shift+HJKL", "Pane" },
+}
+
+function M.sort_agents(agents, grouped)
+  table.sort(agents, function(a, b)
+    if a.starred ~= b.starred then
+      return a.starred
+    end
+    if grouped and a.host == b.host and a.cwd ~= b.cwd then
+      return a.cwd < b.cwd
+    end
+    return a.order < b.order
+  end)
+end
+
+local function starship_style(style, fallback)
+  -- SGR 22 restores normal weight while keeping colors and italics.
+  return style and style .. ";22" or fallback
+end
+
+local function directory_line(segments, indent, width)
+  local line = {}
+  for index = #segments, 1, -1 do
+    local segment = segments[index]
+    local text = wezterm.truncate_left(segment[1], width)
+    table.insert(line, 1, { text, starship_style(segment[2], "2;36") })
+    width = width - wezterm.column_width(text)
+    if width == 0 or text ~= segment[1] then
+      break
+    end
+  end
+  table.insert(line, 1, { indent, "0" })
+  return line
+end
+
+local function draw_help(entry, data, write_line)
+  local width = math.min(entry.cols, 28)
+  local height = math.min(#shortcuts, math.max(1, entry.rows - 2))
+  local top = math.floor((entry.rows - height) / 2)
+  local first = math.max(1, math.min(data.help_first, #shortcuts - height + 1))
+
+  local function border(row, text, corner)
+    local rule = string.rep("─", width - wezterm.column_width(text) - 1)
+    write_line(row, { { text .. rule .. corner, "97" } }, true, width)
+  end
+  if top > 0 then
+    border(top, "╭─ Shortcuts ", "╮")
+    border(top + height + 1, height < #shortcuts and "╰─ ?/q close  j/k ↕ " or "╰─ ?/q close ", "╯")
+  end
+  for row = 1, height do
+    local key, label = table.unpack(shortcuts[first + row - 1])
+    local gap = math.max(1, width - 4 - wezterm.column_width(key) - #label)
+    write_line(top + row, {
+      { "│ ", "97" },
+      { key, "1;36" },
+      { string.rep(" ", gap) .. label, "0" },
+      { " │", "97" },
+    }, true, width)
+  end
+  return first
+end
+
+function M.draw(pane, entry, data)
+  local size = pane:get_dimensions()
+  local pane_rows = size.viewport_rows
+  entry.cols, entry.rows = size.cols, pane_rows
+  local body_rows = pane_rows - (data.notice and 1 or 0)
+  local grouped = data.grouped
+  local agents = data.agents or {}
+
+  local lines = {}
+  local function add_line(segments, agent_id)
+    table.insert(lines, { segments = segments, agent_id = agent_id })
+  end
+
+  local function add_heading(prefix, label)
+    local rule = string.rep("─", size.cols - wezterm.column_width(prefix .. label) - 1)
+    add_line({ { prefix, "33" }, { label, heading_style }, { " " .. rule, "90" } })
+  end
+  add_heading("★ ", "PINNED")
+
+  local function add_details(agent, indent, agent_id)
+    local detail_width = size.cols - #indent
+    local details = data.details[agent.detail_key] or {}
+    add_line(directory_line(details.directory or { { agent.path } }, indent, detail_width), agent_id)
+    local git = details.git
+    if git then
+      local status = git.status
+      local head_width = status == "" and detail_width or detail_width - wezterm.column_width(status) - 1
+      local git_line = { { indent, "0" } }
+      if head_width > 0 then
+        local head = wezterm.truncate_right(git.head, head_width)
+        table.insert(git_line, { head, starship_style(git.head_style, "35") })
+      end
+      if status ~= "" then
+        local separator = head_width > 0 and " " or ""
+        table.insert(git_line, { separator .. status, starship_style(git.status_style, "33") })
+      end
+      add_line(git_line, agent_id)
+    end
+  end
+
+  local indent = size.cols >= 10 and "  " or ""
+  local selected_start, selected_end = 1, 1
+  local directory_start
+  for index, agent in ipairs(agents) do
+    local previous = agents[index - 1]
+    local new_group = not previous or previous.starred ~= agent.starred or previous.host ~= agent.host
+    local new_host = new_group and not agent.starred
+    local new_directory = grouped and (new_group or previous.cwd ~= agent.cwd)
+    if new_host or (index > 1 and (not grouped or new_directory)) then
+      add_line({})
+    end
+    if new_host then
+      add_heading("", agent.host.name:upper())
+    end
+    if new_directory then
+      directory_start = #lines + 1
+      add_details(agent, "")
+    end
+    local is_selected = agent.id == data.selected
+    local weight = is_selected and "1" or "0"
+    local number = index <= 9 and index .. " " or "  "
+    local title = agent.title ~= "" and agent.title or "Untitled"
+    add_line({
+      { (grouped and indent or "") .. number, weight .. ";97" },
+      { string.format("%-6s ", agent.provider), weight .. ";" .. (provider_colors[agent.provider] or "36") },
+      { title, weight, ellipsis = true },
+    }, agent.id)
+    local title_line = #lines
+    if not grouped then
+      add_details(agent, indent, agent.id)
+    end
+    if is_selected then
+      selected_start = title_line
+      if grouped and title_line - directory_start < body_rows then
+        selected_start = directory_start
+      end
+      selected_end = #lines
+    end
+  end
+  if #agents == 0 then
+    add_line({ { data.agents and "No agents found" or "Finding agents…", "2" } })
+  end
+
+  local top_line = agents[1] and agents[1].id == data.selected and 1 or data.first or 1
+  if selected_start < top_line then
+    top_line = selected_start
+    local previous_line = lines[top_line - 1]
+    if
+      selected_end - top_line + 1 < body_rows
+      and previous_line
+      and not previous_line.agent_id
+      and previous_line.segments[1]
+    then
+      top_line = top_line - 1
+    end
+  elseif selected_end >= top_line + body_rows then
+    top_line = math.min(selected_start, selected_end - body_rows + 1)
+  end
+  top_line = math.max(1, math.min(top_line, #lines - body_rows + 1))
+
+  local frame_parts, row_agents = { "\27[?25l\27[0m\27[2J" }, {}
+  local function write_line(row, segments, highlighted, width)
+    local remaining = width or size.cols
+    local column = math.floor((size.cols - remaining) / 2) + 1
+    table.insert(frame_parts, string.format("\27[%d;%dH", row, column))
+    local background = highlighted and highlight_bg or ""
+    for _, segment in ipairs(segments) do
+      local content = segment[1]:gsub("%c", " ")
+      local text = wezterm.truncate_right(content, remaining)
+      if segment.ellipsis and text ~= content then
+        text = wezterm.truncate_right(text, remaining - 1) .. "…"
+      end
+      table.insert(frame_parts, "\27[0;" .. segment[2] .. background .. "m" .. text)
+      remaining = remaining - wezterm.column_width(text)
+      if remaining <= 0 then
+        break
+      end
+    end
+    if highlighted and remaining > 0 then
+      table.insert(frame_parts, "\27[0" .. background .. "m" .. string.rep(" ", remaining))
+    end
+  end
+  for row = 1, math.min(body_rows, #lines - top_line + 1) do
+    local line = lines[top_line + row - 1]
+    write_line(row, line.segments, line.agent_id and line.agent_id == data.selected)
+    row_agents[row] = line.agent_id or ""
+  end
+  if data.notice then
+    write_line(pane_rows, { { data.notice, "31" } })
+  end
+  entry.help_top = data.help_first and draw_help(entry, data, write_line)
+  table.insert(frame_parts, "\27[0m")
+  entry.hits = row_agents
+  local frame = table.concat(frame_parts)
+  if entry.frame ~= frame then
+    entry.frame = frame
+    pane:inject_output(frame)
+    -- inject_output updates the terminal buffer without requesting a repaint.
+    pane:window():gui_window():perform_action(wezterm.action.Nop, pane)
+  end
+  return top_line
+end
+
+return M

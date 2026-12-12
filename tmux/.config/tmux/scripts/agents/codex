@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+
+import re
+import subprocess
+import sys
+
+
+STATUS_SEPARATOR = " · "
+ANSI_ESCAPE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|[@-_])"
+)
+
+
+def read_statusline_name(pane_id: str) -> str:
+    try:
+        result = subprocess.run(
+            ["tmux", "capture-pane", "-pJ", "-S", "-100", "-t", pane_id],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+    except OSError:
+        return ""
+
+    if result.returncode:
+        return ""
+
+    lines = [ANSI_ESCAPE.sub("", line).strip() for line in result.stdout.splitlines()]
+    # Multiline input precedes a blank-separated footer. Only inspect block
+    # starts and prefer the last status candidate, after any input paragraphs.
+    prompt_index = next((i for i in range(len(lines) - 1, -1, -1) if re.match(r"[›»](?: |$)", lines[i])), None)
+    if prompt_index is None:
+        return ""
+    name = ""
+    block_start = False
+    for line in lines[prompt_index + 1:]:
+        if not line:
+            block_start = True
+            continue
+        if block_start:
+            fields = line.split(STATUS_SEPARATOR)
+            if len(fields) >= 3:
+                name = " ".join(fields[1].split())
+        block_start = False
+    return name
+
+
+def main():
+    panes, parents, owners = {}, {}, {}
+    candidates = []
+    for line in sys.stdin:
+        kind, *fields = line.rstrip("\n").split("\t")
+        if kind == "pane":
+            pane, pid, command = fields[:3]
+            panes[pid] = pane
+            if command == "codex":
+                owners[pane] = ""
+        elif kind == "process":
+            pid, parent, command = fields[:3]
+            parents[pid] = parent
+            if command == "codex":
+                candidates.append(pid)
+
+    # Keep the outer Codex process when it spawns another Codex.
+    depths = {}
+    for pid in candidates:
+        root, depth = pid, 0
+        while root not in panes and root in parents and parents[root] != root:
+            root = parents[root]
+            depth += 1
+        if root in panes and (root not in depths or depth < depths[root]):
+            owners[panes[root]] = pid
+            depths[root] = depth
+
+    for pane, pid in owners.items():
+        print(pane, "codex", read_statusline_name(pane), pid, sep="\t")
+
+
+if __name__ == "__main__":
+    main()

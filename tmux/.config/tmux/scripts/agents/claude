@@ -1,0 +1,31 @@
+#!/usr/bin/env sh
+set -eu
+
+sessions_dir="${HOME:-}/.claude/sessions"
+
+[ -d "$sessions_dir" ] || exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+
+set -- "$sessions_dir"/*.json
+[ -f "$1" ] || exit 0
+
+{
+    cat
+    jq -r '
+        [
+            "session",
+            (.pid | tostring),
+            ((.name // "") | gsub("[\\t\\r\\n]"; " "))
+        ] | @tsv
+    ' "$@"
+} |
+    awk -F '\t' '
+$1 == "pane"    { pane[$3] = $2; next }
+$1 == "process" { parent[$2] = $3; next }
+$1 == "session" {
+    pid = $2
+    while (!(pid in pane) && pid in parent && parent[pid] != pid && parent[pid] != 0)
+        pid = parent[pid]
+    if (pid in pane)
+        printf "%s\tclaude\t%s\t%s\n", pane[pid], $3, $2
+}'
