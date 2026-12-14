@@ -1,17 +1,51 @@
 #!/usr/bin/env python3
-"""Provide Antigravity panes and their native conversation titles."""
+"""Match Codex and Antigravity processes to tmux panes."""
 
-import ast
-import json
 import re
-import sqlite3
 import subprocess
 import sys
-from contextlib import closing
-from pathlib import Path
 
 
-def conversation_title(root, session_id):
+def codex_title(pane_id):
+    try:
+        result = subprocess.run(
+            ["tmux", "capture-pane", "-pJ", "-S", "-100", "-t", pane_id],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+    except OSError:
+        return ""
+
+    if result.returncode:
+        return ""
+
+    lines = [line.strip() for line in result.stdout.splitlines()]
+    # Multiline input precedes a blank-separated footer. Only inspect block
+    # starts and prefer the last status candidate, after any input paragraphs.
+    prompt_index = next((i for i in range(len(lines) - 1, -1, -1) if re.match(r"[›»](?: |$)", lines[i])), None)
+    if prompt_index is None:
+        return ""
+    name = ""
+    block_start = False
+    for line in lines[prompt_index + 1:]:
+        if not line:
+            block_start = True
+            continue
+        if block_start:
+            fields = line.split(" · ")
+            if len(fields) >= 3:
+                name = " ".join(fields[1].split())
+        block_start = False
+    return name
+
+
+def agy_title(root, session_id):
+    import ast
+    import json
+    import sqlite3
+    from contextlib import closing
+
     try:
         annotation = (root / "annotations" / f"{session_id}.pbtxt").read_text(encoding="utf-8")
         custom = re.search(r'^title:\s*("(?:\\.|[^"\\])+")', annotation, re.MULTILINE)
@@ -38,7 +72,9 @@ def conversation_title(root, session_id):
     return (cached.get(session_id, {}).get("summary") or {}).get("Title")
 
 
-def session_titles():
+def agy_titles_by_pid():
+    from pathlib import Path
+
     root = Path.home() / ".gemini/antigravity-cli"
     try:
         locks = subprocess.run(
@@ -54,13 +90,13 @@ def session_titles():
         if line.startswith("p"):
             pid = line[1:]
         elif line.startswith("n") and line.endswith(".lock"):
-            title = conversation_title(root, Path(line[1:]).stem)
+            title = agy_title(root, Path(line[1:]).stem)
             if title:
                 titles[pid] = title
     return titles
 
 
-def main():
+def main(process_name):
     panes, parents, owners = {}, {}, {}
     candidates = []
     for line in sys.stdin:
@@ -68,17 +104,18 @@ def main():
         if kind == "pane":
             pane, pid, command = fields[:3]
             panes[pid] = pane
-            if command == "antigravity":
+            if command == process_name:
                 owners[pid] = ""
         elif kind == "process":
             pid, parent, command = fields[:3]
             parents[pid] = parent
-            if command == "antigravity":
+            if command == process_name:
                 candidates.append(pid)
 
     if not candidates and not owners:
         return
-    titles = session_titles()
+    titles = agy_titles_by_pid() if process_name == "antigravity" else {}
+    # A child may supply the title, but the outer agent owns the pin.
     names, depths = {}, {}
     for pid in candidates:
         root, depth = pid, 0
@@ -92,9 +129,13 @@ def main():
                 names.setdefault(root, titles[pid])
 
     for root, pid in owners.items():
-        title = " ".join(names.get(root, "").split())
-        print(panes[root], "agy", title, pid, sep="\t")
+        pane = panes[root]
+        if process_name == "codex":
+            print(pane, "codex", codex_title(pane), pid, sep="\t")
+        else:
+            title = " ".join(names.get(root, "").split())
+            print(pane, "agy", title, pid, sep="\t")
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1])

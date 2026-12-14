@@ -151,8 +151,7 @@ function M.draw(pane, entry, data)
     end
   end
 
-  local indent = size.cols >= 10 and "  " or ""
-  local gap = { " " .. (grouped and indent or ""), "0" }
+  local detail_indent = size.cols >= 10 and "    " or ""
   local selected_start, selected_end = 1, 1
   local directory_start
   for index, agent in ipairs(agents) do
@@ -174,14 +173,14 @@ function M.draw(pane, entry, data)
     local title = agent.title ~= "" and agent.title or "Untitled"
     add_line({
       state_icons[agent.state] or blank,
-      gap,
+      blank,
       { number, subtext },
       { string.format("%-6s ", agent.provider), provider_colors[agent.provider] or provider_colors.default },
       { title, "0", is_title = true },
     }, agent.id)
     local title_line = #lines
     if not grouped then
-      add_details(agent, indent .. indent, agent.id)
+      add_details(agent, detail_indent, agent.id)
     end
     if agent.id == data.selected then
       selected_start = title_line

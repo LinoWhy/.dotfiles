@@ -29,11 +29,11 @@ tab=$(printf '\t')
 {
     printf '%s\n' "$snapshot"
     case "$snapshot" in
-        *"${tab}codex${tab}"*) printf '%s\n' "$snapshot" | "$script_dir/codex" ;;
+        *"${tab}codex${tab}"*) printf '%s\n' "$snapshot" | "$script_dir/list-panes" codex ;;
     esac
     printf '%s\n' "$snapshot" | "$script_dir/claude"
     case "$snapshot" in
-        *"${tab}antigravity${tab}"*) printf '%s\n' "$snapshot" | "$script_dir/agy" ;;
+        *"${tab}antigravity${tab}"*) printf '%s\n' "$snapshot" | "$script_dir/list-panes" antigravity ;;
     esac
 } | awk -F '\t' 'BEGIN { OFS = "\t" }
     $1 == "pane"    { session[$2] = $5; cwd[$2] = $6; saved[$2] = $7; state[$2] = $8; next }

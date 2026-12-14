@@ -235,10 +235,7 @@ end
 
 function M.jump(window, agent)
   local target = agent.location
-  if not target then
-    return false
-  end
-  local pane = wezterm.mux.get_pane(target.pane)
+  local pane = target and wezterm.mux.get_pane(target.pane)
   if not pane then
     return false
   end

@@ -9,6 +9,7 @@ local pins_during_scan
 local next_poll
 local input_script = wezterm.config_dir .. "/agent_sidebar/forward_input.sh"
 local no_client = "No matching tmux client"
+local moves = { j = 1, k = -1, ["\27[B"] = 1, ["\27[A"] = -1 }
 
 local function window_key(window)
   return "agent_sidebar_window_" .. window:window_id()
@@ -18,22 +19,19 @@ local function find_panes(tab, entry)
   if not entry then
     return nil, tab:active_pane()
   end
-  local sidebar, first_work, last_work
+  local sidebar, work
   for _, pane in ipairs(tab:panes()) do
     if pane:pane_id() == entry.pane then
       sidebar = pane
-    else
-      first_work = first_work or pane
-      if pane:pane_id() == entry.work then
-        last_work = pane
-      end
+    elseif not work or pane:pane_id() == entry.work then
+      work = pane
     end
   end
   local active_pane = tab:active_pane()
   if active_pane and (not sidebar or active_pane:pane_id() ~= sidebar:pane_id()) then
     return sidebar, active_pane
   end
-  return sidebar, last_work or first_work
+  return sidebar, work
 end
 
 local function live_entry(window, tab)
@@ -173,13 +171,14 @@ local function sync_tab(window, state, tab, is_active)
   if entry and not entry.pane then
     return -- Another callback is inside pane:split for this tab.
   end
-  if not entry and not (is_active and state.open) then
+  local should_open = is_active and state.open
+  if not entry and not should_open then
     return
   end
   local sidebar, work_pane = find_panes(tab, entry)
   if not sidebar then
-    state.tabs[tab_key] = nil
-    if not (is_active and state.open and work_pane) then
+    if not (should_open and work_pane) then
+      state.tabs[tab_key] = nil
       return
     end
     state.tabs[tab_key] = { work = work_pane:pane_id() }
@@ -283,15 +282,14 @@ local function jump(window, agent)
 end
 
 local function handle_input(window, entry, input)
-  local down = input == "j" or input == "\27[B"
-  local up = input == "k" or input == "\27[A"
+  local delta = moves[input]
   if input == "?" or data.help_first then
     if not data.help_first then
       data.help_first = 1
     elseif input == "?" or input == "q" then
       data.help_first = nil
-    elseif down or up then
-      data.help_first = (entry.help_top or data.help_first) + (down and 1 or -1)
+    elseif delta then
+      data.help_first = (entry.help_top or data.help_first) + delta
     else
       return
     end
@@ -313,7 +311,7 @@ local function handle_input(window, entry, input)
   local clicked_row = input:match("^\27%[<0;%d+;(%d+)M$")
   local number = input:match("^[1-9]$") and tonumber(input)
   local should_jump = number or clicked_row or input == "\r"
-  if not (down or up or should_jump or input == "p") then
+  if not (delta or should_jump or input == "p") then
     return
   end
   local id = data.selected
@@ -334,10 +332,8 @@ local function handle_input(window, entry, input)
     return jumped
   end
   data.notice = nil
-  if down then
-    data.selected = agents[math.min(#agents, selected_index + 1)].id
-  elseif up then
-    data.selected = agents[math.max(1, selected_index - 1)].id
+  if delta then
+    data.selected = agents[math.max(1, math.min(#agents, selected_index + delta))].id
   else
     local ok, starred = pcall(source.toggle_star, agent)
     if ok then
