@@ -1,9 +1,21 @@
 local wezterm = require("wezterm")
 
 local M = {}
-local provider_colors = { codex = "32", claude = "38;2;245;169;127", agy = "34" }
-local heading_style = "1;38;2;184;192;224" -- Macchiato Subtext1
-local highlight_bg = ";48;2;54;58;79" -- Macchiato Surface0
+
+local function fg(hex)
+  return string.format("38;2;%d;%d;%d", wezterm.color.parse(hex):srgba_u8())
+end
+
+local function bg(hex)
+  return string.format(";48;2;%d;%d;%d", wezterm.color.parse(hex):srgba_u8())
+end
+
+local provider_colors = { codex = "32", claude = fg("#f5a97f"), agy = "34" }
+local heading_style = "1;" .. fg("#b8c0e0") -- Macchiato Subtext1
+local highlight_bg = bg("#363a4f") -- Macchiato Surface0
+local active_bg = bg("#b7bdf8") -- Macchiato Lavender
+local active_fg = "1;" .. fg("#181926") -- Macchiato Crust
+
 local shortcuts = {
   { "j/k  ↓/↑", "Move" },
   { "Enter / click", "Jump" },
@@ -56,7 +68,7 @@ local function draw_help(entry, data, write_line)
 
   local function border(row, text, corner)
     local rule = string.rep("─", width - wezterm.column_width(text) - 1)
-    write_line(row, { { text .. rule .. corner, "97" } }, true, width)
+    write_line(row, { { text .. rule .. corner, "97" } }, highlight_bg, width)
   end
   if top > 0 then
     border(top, "╭─ Shortcuts ", "╮")
@@ -70,7 +82,7 @@ local function draw_help(entry, data, write_line)
       { key, "1;36" },
       { string.rep(" ", gap) .. label, "0" },
       { " │", "97" },
-    }, true, width)
+    }, highlight_bg, width)
   end
   return first
 end
@@ -84,8 +96,11 @@ function M.draw(pane, entry, data)
   local agents = data.agents or {}
 
   local lines = {}
-  local function add_line(segments, agent_id)
-    table.insert(lines, { segments = segments, agent_id = agent_id })
+  local function add_line(segments, agent_id, background)
+    if not background and agent_id and agent_id == data.selected then
+      background = highlight_bg
+    end
+    table.insert(lines, { segments = segments, agent_id = agent_id, background = background })
   end
 
   local function add_heading(prefix, label)
@@ -133,20 +148,20 @@ function M.draw(pane, entry, data)
       directory_start = #lines + 1
       add_details(agent, "")
     end
-    local is_selected = agent.id == data.selected
-    local weight = is_selected and "1" or "0"
+    local active = agent.id == data.active
+    local foreground = active and active_fg
     local number = index <= 9 and index .. " " or "  "
     local title = agent.title ~= "" and agent.title or "Untitled"
     add_line({
-      { (grouped and indent or "") .. number, weight .. ";97" },
-      { string.format("%-6s ", agent.provider), weight .. ";" .. (provider_colors[agent.provider] or "36") },
-      { title, weight, ellipsis = true },
-    }, agent.id)
+      { (grouped and indent or "") .. number, foreground or "97" },
+      { string.format("%-6s ", agent.provider), foreground or provider_colors[agent.provider] or "36" },
+      { title, foreground or "0", ellipsis = true },
+    }, agent.id, active and active_bg)
     local title_line = #lines
     if not grouped then
       add_details(agent, indent, agent.id)
     end
-    if is_selected then
+    if agent.id == data.selected then
       selected_start = title_line
       if grouped and title_line - directory_start < body_rows then
         selected_start = directory_start
@@ -176,11 +191,11 @@ function M.draw(pane, entry, data)
   top_line = math.max(1, math.min(top_line, #lines - body_rows + 1))
 
   local frame_parts, row_agents = { "\27[?25l\27[0m\27[2J" }, {}
-  local function write_line(row, segments, highlighted, width)
+  local function write_line(row, segments, background, width)
     local remaining = width or size.cols
     local column = math.floor((size.cols - remaining) / 2) + 1
     table.insert(frame_parts, string.format("\27[%d;%dH", row, column))
-    local background = highlighted and highlight_bg or ""
+    background = background or ""
     for _, segment in ipairs(segments) do
       local content = segment[1]:gsub("%c", " ")
       local text = wezterm.truncate_right(content, remaining)
@@ -193,13 +208,13 @@ function M.draw(pane, entry, data)
         break
       end
     end
-    if highlighted and remaining > 0 then
+    if background ~= "" and remaining > 0 then
       table.insert(frame_parts, "\27[0" .. background .. "m" .. string.rep(" ", remaining))
     end
   end
   for row = 1, math.min(body_rows, #lines - top_line + 1) do
     local line = lines[top_line + row - 1]
-    write_line(row, line.segments, line.agent_id and line.agent_id == data.selected)
+    write_line(row, line.segments, line.background)
     row_agents[row] = line.agent_id or ""
   end
   if data.notice then

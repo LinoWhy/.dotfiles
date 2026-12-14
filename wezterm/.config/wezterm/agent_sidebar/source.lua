@@ -89,7 +89,7 @@ local function hosts()
   return result
 end
 
-local function parse_agents(host, output, agents)
+local function parse_agents(host, output, agents, agent_ids)
   host.prefix = (host.socket or "local") .. ":"
   local home, session_by_tty, agent_rows = nil, {}, {}
   for line in output:gmatch("[^\n]+") do
@@ -108,10 +108,13 @@ local function parse_agents(host, output, agents)
   end
 
   local by_session, first = {}, nil
+  local ids = {}
   for _, target in ipairs(host.panes) do
     local session = session_by_tty[target.client]
-    if session and not by_session[session] then
-      by_session[session] = target
+    if session then
+      -- Clients on the same tmux server share its pane IDs.
+      agent_ids[target.pane] = ids
+      by_session[session] = by_session[session] or target
       first = first or target
     end
   end
@@ -121,8 +124,9 @@ local function parse_agents(host, output, agents)
     if cwd == home or cwd:sub(1, #home + 1) == home .. "/" then
       display_path = "~" .. cwd:sub(#home + 1)
     end
+    ids[pane_id] = host.prefix .. pane_id
     table.insert(agents, {
-      id = host.prefix .. pane_id,
+      id = ids[pane_id],
       order = #agents + 1,
       host = host,
       tmux_pane = pane_id,
@@ -140,11 +144,11 @@ local function parse_agents(host, output, agents)
 end
 
 function M.scan()
-  local agents = {}
+  local agents, agent_ids = {}, {}
   for _, host in ipairs(hosts()) do
     local ok, output = pcall(run_shell, host, scan_command)
     if ok then
-      parse_agents(host, output, agents)
+      parse_agents(host, output, agents, agent_ids)
     elseif not host.socket
       and not output:match("^no server running on ")
       and not output:match("^error connecting to .+ %(No such file or directory%)")
@@ -152,7 +156,7 @@ function M.scan()
       error(output)
     end
   end
-  return agents
+  return agents, agent_ids
 end
 
 local function parse_git(head, status)

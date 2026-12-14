@@ -4,7 +4,7 @@ local source = require("agent_sidebar.source")
 local view = require("agent_sidebar.view")
 
 local M = {}
-local data = { details = {} }
+local data = { details = {}, agent_ids = {} }
 local pins_during_scan
 local next_poll
 local input_script = wezterm.config_dir .. "/agent_sidebar/forward_input.sh"
@@ -83,11 +83,40 @@ local function agent_index(agents, id)
   end
 end
 
+local function follow(window, entry)
+  if not entry then
+    return
+  end
+  local pane = window:active_pane()
+  local focused = pane:pane_id()
+  if data.focused_pane and focused ~= data.focused_pane and not window:is_focused() then
+    return
+  end
+  data.focused_pane = focused
+  local browsing = focused == entry.pane
+  if browsing then
+    pane = wezterm.mux.get_pane(entry.work)
+  else
+    entry.work = focused
+  end
+
+  local ids = data.agent_ids[entry.work]
+  local active = ids and pane and ids[pane:get_user_vars().tmux_pane]
+  local selected = not browsing and active or data.selected
+  if active ~= data.active or selected ~= data.selected then
+    data.active, data.selected = active, selected
+    return true
+  end
+end
+
 local function scan_agents()
-  local agents = source.scan()
+  local agents, agent_ids = source.scan()
   apply_stars(agents, pins_during_scan)
   view.sort_agents(agents, data.grouped)
-  data.agents = agents
+  data.agents, data.agent_ids = agents, agent_ids
+  for _, window in ipairs(wezterm.gui.gui_windows()) do
+    follow(window, live_entry(window, window:active_tab()))
+  end
   local index = agent_index(agents, data.selected)
   if not index then
     data.selected = agents[1] and agents[1].id
@@ -188,7 +217,11 @@ local function sync_tab(window, state, tab, is_active)
     end
   elseif is_active and not entry.sent then
     state.active_tab = tab_id
-    view.draw(sidebar, entry, data)
+    if follow(window, entry) then
+      redraw(window)
+    else
+      view.draw(sidebar, entry, data)
+    end
     if not next_poll then
       refresh()
     end
@@ -335,7 +368,7 @@ function M.jump_to_number(window, number)
   end)
 end
 
-local function update_status(window)
+local function update_status(window, pane)
   local state = wezterm.GLOBAL[window_key(window)]
   if not state then
     return
@@ -348,11 +381,19 @@ local function update_status(window)
   local size = sidebar and sidebar:get_dimensions()
   if not size or size.cols ~= entry.cols or size.viewport_rows ~= entry.rows then
     M.sync(window)
+  elseif pane:pane_id() ~= data.focused_pane and follow(window, entry) then
+    redraw(window)
   end
 end
 
 function M.setup()
   wezterm.on("user-var-changed", function(window, pane, name, value)
+    if name == "tmux_pane" then
+      if follow(window, live_entry(window, window:active_tab())) then
+        redraw(window)
+      end
+      return
+    end
     if name == "agent_sidebar" and value == "1" then
       M.sync(window)
       return
@@ -364,6 +405,7 @@ function M.setup()
     if not entry or entry.pane ~= pane:pane_id() then
       return
     end
+    data.focused_pane = entry.pane
 
     -- A PTY read can contain several keys or part of a mouse report.
     local buffer = (entry.partial or "") .. value
