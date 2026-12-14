@@ -10,11 +10,24 @@ local function bg(hex)
   return string.format(";48;2;%d;%d;%d", wezterm.color.parse(hex):srgba_u8())
 end
 
-local provider_colors = { codex = "32", claude = fg("#f5a97f"), agy = "34" }
-local heading_style = "1;" .. fg("#b8c0e0") -- Macchiato Subtext1
-local highlight_bg = bg("#363a4f") -- Macchiato Surface0
-local active_bg = bg("#b7bdf8") -- Macchiato Lavender
-local active_fg = "1;" .. fg("#181926") -- Macchiato Crust
+local provider_colors = {
+  codex = fg("#a6da95"),
+  claude = fg("#f5a97f"),
+  agy = fg("#8aadf4"),
+  default = fg("#8bd5ca"),
+}
+local subtext = fg("#b8c0e0") -- Macchiato Subtext1
+local heading_style = "1;" .. subtext
+local help_bg = bg("#363a4f") -- Macchiato Surface0
+local active_bg = bg("#434f72")
+local selected_bg = bg("#5d517c")
+local blank = { " ", "0" }
+local state_icons = {
+  working = { "", fg("#7dc4e4") },
+  blocked = { "!", "1;" .. fg("#eed49f") },
+  done = { "✓", "1;" .. fg("#a6da95") },
+  error = { "×", "1;" .. fg("#ed8796") },
+}
 
 local shortcuts = {
   { "j/k  ↓/↑", "Move" },
@@ -49,10 +62,14 @@ local function directory_line(segments, indent, width)
   local line = {}
   for index = #segments, 1, -1 do
     local segment = segments[index]
-    local text = wezterm.truncate_left(segment[1], width)
+    local text = segment[1]
+    local cols = wezterm.column_width(text)
+    if cols > width or (cols == width and index > 1) then
+      text = "…" .. wezterm.truncate_left(text, width - 1)
+    end
     table.insert(line, 1, { text, starship_style(segment[2], "2;36") })
-    width = width - wezterm.column_width(text)
-    if width == 0 or text ~= segment[1] then
+    width = width - cols
+    if width <= 0 then
       break
     end
   end
@@ -68,7 +85,7 @@ local function draw_help(entry, data, write_line)
 
   local function border(row, text, corner)
     local rule = string.rep("─", width - wezterm.column_width(text) - 1)
-    write_line(row, { { text .. rule .. corner, "97" } }, highlight_bg, width)
+    write_line(row, { { text .. rule .. corner, "97" } }, help_bg, width)
   end
   if top > 0 then
     border(top, "╭─ Shortcuts ", "╮")
@@ -82,7 +99,7 @@ local function draw_help(entry, data, write_line)
       { key, "1;36" },
       { string.rep(" ", gap) .. label, "0" },
       { " │", "97" },
-    }, highlight_bg, width)
+    }, help_bg, width)
   end
   return first
 end
@@ -94,11 +111,15 @@ function M.draw(pane, entry, data)
   local body_rows = pane_rows - (data.notice and 1 or 0)
   local grouped = data.grouped
   local agents = data.agents or {}
+  local selection = data.focused_pane == entry.pane and data.selected
 
   local lines = {}
-  local function add_line(segments, agent_id, background)
-    if not background and agent_id and agent_id == data.selected then
-      background = highlight_bg
+  local function add_line(segments, agent_id)
+    local background
+    if agent_id and agent_id == selection then
+      background = selected_bg
+    elseif agent_id and agent_id == data.active then
+      background = active_bg
     end
     table.insert(lines, { segments = segments, agent_id = agent_id, background = background })
   end
@@ -131,6 +152,7 @@ function M.draw(pane, entry, data)
   end
 
   local indent = size.cols >= 10 and "  " or ""
+  local gap = { " " .. (grouped and indent or ""), "0" }
   local selected_start, selected_end = 1, 1
   local directory_start
   for index, agent in ipairs(agents) do
@@ -148,18 +170,18 @@ function M.draw(pane, entry, data)
       directory_start = #lines + 1
       add_details(agent, "")
     end
-    local active = agent.id == data.active
-    local foreground = active and active_fg
     local number = index <= 9 and index .. " " or "  "
     local title = agent.title ~= "" and agent.title or "Untitled"
     add_line({
-      { (grouped and indent or "") .. number, foreground or "97" },
-      { string.format("%-6s ", agent.provider), foreground or provider_colors[agent.provider] or "36" },
-      { title, foreground or "0", ellipsis = true },
-    }, agent.id, active and active_bg)
+      state_icons[agent.state] or blank,
+      gap,
+      { number, subtext },
+      { string.format("%-6s ", agent.provider), provider_colors[agent.provider] or provider_colors.default },
+      { title, "0", is_title = true },
+    }, agent.id)
     local title_line = #lines
     if not grouped then
-      add_details(agent, indent, agent.id)
+      add_details(agent, indent .. indent, agent.id)
     end
     if agent.id == data.selected then
       selected_start = title_line
@@ -199,7 +221,7 @@ function M.draw(pane, entry, data)
     for _, segment in ipairs(segments) do
       local content = segment[1]:gsub("%c", " ")
       local text = wezterm.truncate_right(content, remaining)
-      if segment.ellipsis and text ~= content then
+      if segment.is_title and text ~= content then
         text = wezterm.truncate_right(text, remaining - 1) .. "…"
       end
       table.insert(frame_parts, "\27[0;" .. segment[2] .. background .. "m" .. text)

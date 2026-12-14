@@ -102,7 +102,7 @@ local function parse_agents(host, output, agents, agent_ids)
       host.has_starship = fields[3] ~= ""
     elseif fields[1] == "client" then
       session_by_tty[fields[2]] = fields[3]
-    elseif fields[1]:match("^%%%d+$") and #fields == 7 then
+    elseif fields[1]:match("^%%%d+$") and #fields >= 7 then
       table.insert(agent_rows, fields)
     end
   end
@@ -119,7 +119,7 @@ local function parse_agents(host, output, agents, agent_ids)
     end
   end
   for _, row in ipairs(agent_rows) do
-    local pane_id, session_id, provider, title, cwd, owner_key, saved_key = table.unpack(row)
+    local pane_id, session_id, provider, title, cwd, owner_key, saved_key, state = table.unpack(row)
     local display_path = cwd
     if cwd == home or cwd:sub(1, #home + 1) == home .. "/" then
       display_path = "~" .. cwd:sub(#home + 1)
@@ -133,6 +133,7 @@ local function parse_agents(host, output, agents, agent_ids)
       location = by_session[session_id] or first,
       provider = provider,
       title = title,
+      state = state,
       cwd = cwd,
       path = display_path,
       detail_key = host.prefix .. cwd,

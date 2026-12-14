@@ -89,7 +89,8 @@ local function follow(window, entry)
   end
   local pane = window:active_pane()
   local focused = pane:pane_id()
-  if data.focused_pane and focused ~= data.focused_pane and not window:is_focused() then
+  local focus_changed = focused ~= data.focused_pane
+  if data.focused_pane and focus_changed and not window:is_focused() then
     return
   end
   data.focused_pane = focused
@@ -103,7 +104,7 @@ local function follow(window, entry)
   local ids = data.agent_ids[entry.work]
   local active = ids and pane and ids[pane:get_user_vars().tmux_pane]
   local selected = not browsing and active or data.selected
-  if active ~= data.active or selected ~= data.selected then
+  if focus_changed or active ~= data.active or selected ~= data.selected then
     data.active, data.selected = active, selected
     return true
   end

@@ -24,11 +24,11 @@
 
 ## Codex
 
-在 `config.toml` 中添加以下配置，开启桌面通知：
+在 `config.toml` 中添加以下配置：
 
 ```toml
 [tui]
-notifications = true
+notifications = false
 notification_method = "osc9"
 status_line = ["model-with-reasoning", "thread-title", "current-dir", "five-hour-limit", "weekly-limit"]
 status_line_use_colors = true
@@ -37,9 +37,15 @@ theme = "catppuccin-macchiato"
 alternate_screen = "never"
 ```
 
-tmux 需设置 `set -g allow-passthrough all`，允许后台窗口透传通知。
-
 ## Antigravity CLI
+
+`~/.gemini/antigravity-cli/settings.json`
+
+```json
+{
+  "notifications": false
+}
+```
 
 用 Stow 安装 `gemini` 后，在 `agy` 中启用状态栏。
 
