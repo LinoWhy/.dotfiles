@@ -3,7 +3,7 @@ local wezterm = require("wezterm")
 local M = {}
 local scan_command = [=[
 printf 'home\t%s\t%s\n' "$HOME" "$(command -v starship)"
-tmux -u list-clients -F 'client	#{client_tty}	#{session_id}	#{session_name}'
+tmux -u list-clients -F 'client	#{client_tty}	#{session_id}'
 "$HOME/.config/tmux/scripts/agents/list"
 ]=]
 
@@ -56,8 +56,9 @@ local function hosts()
 
   local function add_pane(pane)
     local host = local_host
-    local session, hostname = pane:get_title():match("^ (.-) @(.+)$")
-    if session then
+    local hostname = pane:get_title():match("^ .* @(.+)$")
+    local tty
+    if hostname then
       sockets = sockets or ssh_sockets()
       local process = pane:get_foreground_process_info()
       local socket = process and sockets[process.pid]
@@ -71,8 +72,11 @@ local function hosts()
         by_socket[socket] = host
         table.insert(result, host)
       end
+      tty = pane:get_user_vars().tmux_tty
+    else
+      tty = pane:get_tty_name()
     end
-    table.insert(host.panes, { id = pane:pane_id(), key = session or pane:get_tty_name() })
+    table.insert(host.panes, { pane = pane:pane_id(), client = tty })
   end
 
   for _, window in ipairs(wezterm.mux.all_windows()) do
@@ -87,7 +91,7 @@ end
 
 local function parse_agents(host, output, agents)
   host.prefix = (host.socket or "local") .. ":"
-  local home, clients, agent_rows = nil, {}, {}
+  local home, session_by_tty, agent_rows = nil, {}, {}
   for line in output:gmatch("[^\n]+") do
     local fields = {}
     for value in (line .. "\t"):gmatch("(.-)\t") do
@@ -97,19 +101,17 @@ local function parse_agents(host, output, agents)
       home = fields[2]
       host.has_starship = fields[3] ~= ""
     elseif fields[1] == "client" then
-      local key = host.socket and fields[4] or fields[2]
-      clients[key] = clients[key] or { tty = fields[2], session = fields[3] }
+      session_by_tty[fields[2]] = fields[3]
     elseif fields[1]:match("^%%%d+$") and #fields == 7 then
       table.insert(agent_rows, fields)
     end
   end
 
   local by_session, first = {}, nil
-  for _, pane in ipairs(host.panes) do
-    local client = clients[pane.key]
-    if client and not by_session[client.session] then
-      local target = { pane = pane.id, client = client.tty }
-      by_session[client.session] = target
+  for _, target in ipairs(host.panes) do
+    local session = session_by_tty[target.client]
+    if session and not by_session[session] then
+      by_session[session] = target
       first = first or target
     end
   end
