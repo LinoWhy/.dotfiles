@@ -8,6 +8,8 @@ disable-model-invocation: true
 
 按调用方给出的任务与验收目标执行。任务拆解与规划由调用方负责。
 
+派发、返工与反馈优先传递已核实的事实与可复核依据。未验证的推断必须标为“待验证”。保留目标、约束、设计决策及简要依据，省略无助于执行或验收的分析。
+
 ## 基础命令
 
 `$skill_dir` 为本技能目录，`$target` 格式为 `<session>:<window>.<pane>` 或 `%<pane_id>`。`$channel` 为本轮唯一频道名，例如 `dispatch-<pane_id>-<id>`。双方使用同一 tmux 服务端。
@@ -20,7 +22,7 @@ disable-model-invocation: true
 ## 派发
 
 1. 解析 pane ID 并固定为 `$target`。运行 `tmux capture-pane` 确认目标空闲且输入框无残留，记录产物初始状态。
-2. 先在后台启动 `tmux wait-for "$channel"` 并记下任务句柄；监听就绪后，将任务正文与末尾的完成信号指令一并通过 `scripts/send.sh` 发送。`$message` 写清要求、目标文件、约束与验收标准。
+2. 先在后台启动 `tmux wait-for "$channel"` 并记下任务句柄。监听就绪后，将任务正文与末尾的完成信号指令一并通过 `scripts/send.sh` 发送。`$message` 写清要求、目标文件、约束与验收标准，并纳入上述反馈要求。
 
    ```bash
    printf '%s\n\n完成或遇阻中断时，必须执行以下命令通知派发方。\ntmux wait-for -S "%s"\n' "$message" "$channel" |
