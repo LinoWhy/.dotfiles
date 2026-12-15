@@ -34,7 +34,7 @@ status_line = ["model-with-reasoning", "thread-title", "current-dir", "five-hour
 status_line_use_colors = true
 screen_reader_detection_done = true
 theme = "catppuccin-macchiato"
-alternate_screen = "never"
+alternate_screen = "always"
 ```
 
 ## Antigravity CLI
@@ -43,6 +43,7 @@ alternate_screen = "never"
 
 ```json
 {
+  "altScreenMode": "always",
   "notifications": false
 }
 ```
@@ -51,4 +52,14 @@ alternate_screen = "never"
 
 ```text
 /statusline ~/.gemini/config/agy-statusline.sh
+```
+
+## NotebookLM
+
+用 `uv` 安装 `nlm` 和 MCP 服务器，登录 Google 账号后选择要接入的 AI 工具。
+
+```sh
+uv tool install notebooklm-mcp-cli
+nlm login
+nlm setup
 ```

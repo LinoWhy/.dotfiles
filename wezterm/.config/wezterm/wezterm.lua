@@ -46,6 +46,11 @@ local function switch_pane_and_ime(direction)
   end)
 end
 
+local function quick_select(window, pane)
+  switch_ime("EN")
+  window:perform_action(act.QuickSelect, pane)
+end
+
 local use_color_scheme = true
 local function toggle_color_scheme()
   return wezterm.action_callback(function(window, _)
@@ -98,6 +103,10 @@ c.window_padding = {
   right = 1,
   top = 0,
   bottom = 0,
+}
+c.window_content_alignment = {
+  horizontal = "Center",
+  vertical = "Center",
 }
 
 -- Font
@@ -152,7 +161,7 @@ local keys = {
   { key = "R", mods = "SHIFT|CTRL", action = toggle_color_scheme() },
   { key = "B", mods = "SHIFT|CTRL", action = toggle_tab_bar() },
   -- quick select
-  { key = "Q", mods = "SHIFT|CTRL", action = act.QuickSelect },
+  { key = "Q", mods = "SHIFT|CTRL", action = wezterm.action_callback(quick_select) },
 }
 
 for number = 1, 9 do
