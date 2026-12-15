@@ -10,6 +10,11 @@ local function bg(hex)
   return string.format(";48;2;%d;%d;%d", wezterm.color.parse(hex):srgba_u8())
 end
 
+local function alert_icon(symbol, hex)
+  local color = wezterm.color.parse(hex):lighten(0.1)
+  return { symbol, "1;" .. fg(hex), underline = string.format("4;58:2::%d:%d:%d", color:srgba_u8()) }
+end
+
 local provider_colors = {
   codex = fg("#a6da95"),
   claude = fg("#f5a97f"),
@@ -24,15 +29,15 @@ local selected_bg = bg("#5d517c")
 local blank = { " ", "0" }
 local state_icons = {
   working = { "", fg("#7dc4e4") },
-  blocked = { "!", "1;" .. fg("#eed49f") },
-  done = { "✓", "1;" .. fg("#a6da95") },
-  error = { "×", "1;" .. fg("#ed8796") },
+  blocked = alert_icon("!", "#eed49f"),
+  done = alert_icon("✓", "#a6da95"),
+  error = alert_icon("×", "#ed8796"),
 }
 
 local shortcuts = {
   { "j/k  ↓/↑", "Move" },
   { "Enter / click", "Jump" },
-  { "1-9", "Jump by number" },
+  { "1-9", "Select by number" },
   { "p", "Toggle pin" },
   { "D", "Group by dir" },
   { "q", "Close sidebars" },
@@ -171,12 +176,13 @@ function M.draw(pane, entry, data)
     end
     local number = index <= 9 and index .. " " or "  "
     local title = agent.title ~= "" and agent.title or "Untitled"
+    local alert = state_icons[agent.alert]
     add_line({
       state_icons[agent.state] or blank,
       blank,
       { number, subtext },
       { string.format("%-6s ", agent.provider), provider_colors[agent.provider] or provider_colors.default },
-      { title, "0", is_title = true },
+      { title, alert and alert.underline or "0", is_title = true },
     }, agent.id)
     local title_line = #lines
     if not grouped then

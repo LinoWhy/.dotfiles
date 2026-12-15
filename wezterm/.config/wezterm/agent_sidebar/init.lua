@@ -4,7 +4,9 @@ local source = require("agent_sidebar.source")
 local view = require("agent_sidebar.view")
 
 local M = {}
-local data = { details = {}, agent_ids = {} }
+local data = { grouped = true, details = {}, agent_ids = {} }
+local agents_by_id = {}
+local alert_states = { done = true, blocked = true, error = true }
 local pins_during_scan
 local next_poll
 local input_script = wezterm.config_dir .. "/agent_sidebar/forward_input.sh"
@@ -81,6 +83,21 @@ local function agent_index(agents, id)
   end
 end
 
+local function track_alerts(agents)
+  local by_id = {}
+  for _, agent in ipairs(agents) do
+    local previous = agents_by_id[agent.id]
+    local same_owner = previous and previous.owner_key == agent.owner_key
+    if alert_states[agent.state] and (not same_owner or previous.state ~= agent.state) then
+      agent.alert = agent.state
+    elseif same_owner then
+      agent.alert = previous.alert
+    end
+    by_id[agent.id] = agent
+  end
+  agents_by_id = by_id
+end
+
 local function follow(window, entry)
   if not entry then
     return
@@ -91,7 +108,6 @@ local function follow(window, entry)
   if data.focused_pane and focus_changed and not window:is_focused() then
     return
   end
-  data.focused_pane = focused
   local browsing = focused == entry.pane
   if browsing then
     pane = wezterm.mux.get_pane(entry.work)
@@ -100,7 +116,13 @@ local function follow(window, entry)
   end
 
   local ids = data.agent_ids[entry.work]
-  local active = ids and pane and ids[pane:get_user_vars().tmux_pane]
+  local tmux_pane = pane and pane:get_user_vars().tmux_pane
+  local active = ids and ids[tmux_pane]
+  -- Discovering an agent during a scan doesn't mean the user entered its pane.
+  if active and not browsing and data.focused_pane and (focus_changed or tmux_pane ~= data.tmux_pane) then
+    agents_by_id[active].alert = nil
+  end
+  data.focused_pane, data.tmux_pane = focused, tmux_pane
   local selected = not browsing and active or data.selected
   if focus_changed or active ~= data.active or selected ~= data.selected then
     data.active, data.selected = active, selected
@@ -110,18 +132,19 @@ end
 
 local function scan_agents()
   local agents, agent_ids = source.scan()
+  track_alerts(agents)
   apply_stars(agents, pins_during_scan)
   view.sort_agents(agents, data.grouped)
   data.agents, data.agent_ids = agents, agent_ids
   for _, window in ipairs(wezterm.gui.gui_windows()) do
     follow(window, live_entry(window, window:active_tab()))
   end
-  local index = agent_index(agents, data.selected)
-  if not index then
+  local selected = agents_by_id[data.selected]
+  if not selected then
     data.selected = agents[1] and agents[1].id
     data.first = 1
   end
-  if data.notice ~= no_client or not index or agents[index].location then
+  if data.notice ~= no_client or not selected or selected.location then
     data.notice = nil
   end
   redraw()
@@ -268,17 +291,32 @@ function M.toggle(window)
 end
 
 local function jump(window, agent)
+  local pane = window:active_pane()
+  local tmux_pane = pane:get_user_vars().tmux_pane
+  if not source.jump(window, agent) then
+    return false
+  end
+  local target = agent.location.pane
+  local known = agents_by_id[agent.id]
+  if known and (pane:pane_id() ~= target or tmux_pane ~= agent.tmux_pane) then
+    known.alert, known.state = nil, agent.state
+  end
+  -- The tmux pane update can arrive after WezTerm focuses the target.
+  data.active, data.focused_pane = agent.id, target
+  data.tmux_pane = wezterm.mux.get_pane(target):get_user_vars().tmux_pane
+  return true
+end
+
+local function jump_from_list(window, agent)
   data.help_first = nil
   data.notice = nil
   data.selected = agent.id
-  redraw(window)
-  local ok, jumped = pcall(source.jump, window, agent)
-  if ok and jumped then
-    return true
+  local ok, jumped = pcall(jump, window, agent)
+  if not (ok and jumped) then
+    data.notice = agent.location and "Jump failed" or no_client
   end
-  data.notice = agent.location and "Jump failed" or no_client
   redraw(window)
-  return false
+  return ok and jumped
 end
 
 local function handle_input(window, entry, input)
@@ -310,8 +348,8 @@ local function handle_input(window, entry, input)
 
   local clicked_row = input:match("^\27%[<0;%d+;(%d+)M$")
   local number = input:match("^[1-9]$") and tonumber(input)
-  local should_jump = number or clicked_row or input == "\r"
-  if not (delta or should_jump or input == "p") then
+  local should_jump = clicked_row or input == "\r"
+  if not (number or delta or should_jump or input == "p") then
     return
   end
   local id = data.selected
@@ -325,14 +363,16 @@ local function handle_input(window, entry, input)
     return
   end
   if should_jump then
-    local jumped = jump(window, agent)
+    local jumped = jump_from_list(window, agent)
     if not jumped then
       refresh()
     end
     return jumped
   end
   data.notice = nil
-  if delta then
+  if number then
+    data.selected = agent.id
+  elseif delta then
     data.selected = agents[math.max(1, math.min(#agents, selected_index + delta))].id
   else
     local ok, starred = pcall(source.toggle_star, agent)
@@ -352,15 +392,15 @@ function M.jump_to_number(window, number)
   local state = wezterm.GLOBAL[window_key(window)]
   if state and state.open then
     local agent = data.agents and data.agents[number]
-    return agent and jump(window, agent)
+    return agent and jump_from_list(window, agent)
   end
 
   pcall(function()
     local agents = source.scan()
-    view.sort_agents(agents, false)
+    view.sort_agents(agents, data.grouped)
     local agent = agents[number]
     if agent then
-      source.jump(window, agent)
+      jump(window, agent)
     end
   end)
 end
