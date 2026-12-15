@@ -1,0 +1,59 @@
+#!/bin/sh
+set -eu
+
+# Only the main tmux client handles input. Park hidden panes in a detached
+# session on the same server; moving the last pane back removes the session.
+store=__floats
+owner=$2
+filter="#{==:#{@float_owner},$owner}"
+parked=$(tmux list-panes -s -t "=$store:" -f "$filter" -F '#{pane_id}' 2>/dev/null || :)
+
+if [ "$1" = cleanup ]; then
+    [ -z "$parked" ] || tmux kill-pane -t "$parked"
+    exit 0
+fi
+
+target=$3
+[ "$(tmux display -p -t "$target" '#{session_name}')" != "$store" ] || exit 0
+
+if [ -n "$parked" ]; then
+    geometry=$(tmux show -pqv -t "$parked" @float_geometry)
+    bounds=$(tmux display -p -t "$target" '#{window_width} #{window_height}')
+    read -r width height left top zoom cols rows <<END
+$geometry $bounds
+END
+    # Refit if the terminal shrank while this pane was hidden.
+    if [ "$((left + width))" -gt "$cols" ] || [ "$((top + height))" -gt "$rows" ]; then
+        width=70% height=70% left=15% top=15%
+    fi
+    tmux join-pane -W -s "$parked" -t "$target" -x "$width" -y "$height" -X "$left" -Y "$top"
+    if [ "$zoom" = 1 ]; then
+        tmux resize-pane -Z -t "$parked"
+    fi
+    exit 0
+fi
+
+pane=$(tmux list-panes -t "$owner" -f "#{&&:$filter,#{pane_floating_flag}}" -F '#{pane_id}')
+if [ -z "$pane" ]; then
+    pane=$(tmux new-pane -P -F '#{pane_id}' -t "$target" -c '#{pane_current_path}' \
+        -x 70% -y 70% -X 15% -Y 15%)
+    tmux set -p -t "$pane" @float_owner "$owner"
+    exit 0
+fi
+
+# Save the unzoomed bounds including the one-cell border.
+zoom=$(tmux display -p -t "$pane" '#{pane_zoomed_flag}')
+if [ "$zoom" = 1 ]; then
+    tmux resize-pane -Z -t "$pane"
+fi
+tmux set -pF -t "$pane" @float_geometry \
+    "#{e|+|:#{pane_width},2} #{e|+|:#{pane_height},2} #{e|-|:#{pane_left},1} #{e|-|:#{pane_top},1} $zoom"
+
+if tmux has-session -t "=$store" 2>/dev/null; then
+    tmux break-pane -d -s "$pane" -t "$store:"
+else
+    # Park the first pane in the same command queue as session creation.
+    tmux new-session -d -s "$store" -n __init__ '' \; \
+        break-pane -d -s "$pane" -t "$store:" \; \
+        kill-window -t "$store:=__init__"
+fi
