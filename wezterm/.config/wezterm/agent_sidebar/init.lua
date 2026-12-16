@@ -6,6 +6,7 @@ local view = require("agent_sidebar.view")
 local M = {}
 local data = { grouped = true, details = {}, agent_ids = {} }
 local agents_by_id = {}
+local alert_prefix = "agent_sidebar_alert_"
 local alert_states = { done = true, blocked = true, error = true }
 local pins_during_scan
 local next_poll
@@ -83,19 +84,38 @@ local function agent_index(agents, id)
   end
 end
 
-local function track_alerts(agents)
-  local by_id = {}
-  for _, agent in ipairs(agents) do
-    local previous = agents_by_id[agent.id]
-    local same_owner = previous and previous.owner_key == agent.owner_key
-    if alert_states[agent.state] and (not same_owner or previous.state ~= agent.state) then
-      agent.alert = agent.state
-    elseif same_owner then
-      agent.alert = previous.alert
-    end
-    by_id[agent.id] = agent
+local function update_alert(agent)
+  local key = alert_prefix .. agent.id
+  local last = wezterm.GLOBAL[key] or {}
+  local owner = agent.owner_key ~= "" and agent.owner_key or last.owner
+  if last.owner and owner ~= last.owner then
+    last = {}
   end
-  agents_by_id = by_id
+
+  local state = agent.state
+  if not state or state == "" then
+    state = last.state
+  end
+  agent.alert = last.alert
+  if state ~= last.state and alert_states[state] then
+    agent.alert = state
+  end
+  if state ~= last.state or owner ~= last.owner then
+    wezterm.GLOBAL[key] = { owner = owner, state = state, alert = agent.alert }
+  end
+end
+
+local function mark_read(id)
+  local key = alert_prefix .. id
+  local last = wezterm.GLOBAL[key]
+  if last and last.alert then
+    last.alert = nil
+    wezterm.GLOBAL[key] = last
+  end
+  local visible = agents_by_id[id]
+  if visible then
+    visible.alert = nil
+  end
 end
 
 local function follow(window, entry)
@@ -120,7 +140,7 @@ local function follow(window, entry)
   local active = ids and ids[tmux_pane]
   -- Discovering an agent during a scan doesn't mean the user entered its pane.
   if active and not browsing and data.focused_pane and (focus_changed or tmux_pane ~= data.tmux_pane) then
-    agents_by_id[active].alert = nil
+    mark_read(active)
   end
   data.focused_pane, data.tmux_pane = focused, tmux_pane
   local selected = not browsing and active or data.selected
@@ -132,7 +152,11 @@ end
 
 local function scan_agents()
   local agents, agent_ids = source.scan()
-  track_alerts(agents)
+  agents_by_id = {}
+  for _, agent in ipairs(agents) do
+    agents_by_id[agent.id] = agent
+    update_alert(agent)
+  end
   apply_stars(agents, pins_during_scan)
   view.sort_agents(agents, data.grouped)
   data.agents, data.agent_ids = agents, agent_ids
@@ -297,9 +321,8 @@ local function jump(window, agent)
     return false
   end
   local target = agent.location.pane
-  local known = agents_by_id[agent.id]
-  if known and (pane:pane_id() ~= target or tmux_pane ~= agent.tmux_pane) then
-    known.alert, known.state = nil, agent.state
+  if pane:pane_id() ~= target or tmux_pane ~= agent.tmux_pane then
+    mark_read(agent.id)
   end
   -- The tmux pane update can arrive after WezTerm focuses the target.
   data.active, data.focused_pane = agent.id, target
@@ -400,6 +423,7 @@ function M.jump_to_number(window, number)
     view.sort_agents(agents, data.grouped)
     local agent = agents[number]
     if agent then
+      update_alert(agent)
       jump(window, agent)
     end
   end)
