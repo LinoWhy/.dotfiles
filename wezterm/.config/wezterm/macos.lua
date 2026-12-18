@@ -6,6 +6,7 @@ function M.setup(config)
   config.freetype_load_flags = "NO_HINTING" -- avoid font changed slightly on selection
   config.window_decorations = "RESIZE"
   config.native_macos_fullscreen_mode = true
+  require("ime").setup(config)
 end
 
 function M.switch_ime(value)
