@@ -15,11 +15,10 @@ local function alert_icon(symbol, hex)
   return { symbol, "1;" .. fg(hex), underline = string.format("4;58:2::%d:%d:%d", color:srgba_u8()) }
 end
 
-local provider_colors = {
-  codex = fg("#a6da95"),
-  claude = fg("#f5a97f"),
-  agy = fg("#8aadf4"),
-  default = fg("#8bd5ca"),
+local provider_icons = {
+  codex = { "", fg("#cad3f5") },
+  claude = { "", fg("#d97757") },
+  agy = { "", fg("#8aadf4") },
 }
 local subtext = fg("#b8c0e0") -- Macchiato Subtext1
 local heading_style = "1;" .. subtext
@@ -27,10 +26,10 @@ local help_bg = bg("#363a4f") -- Macchiato Surface0
 local active_bg = bg("#434f72")
 local selected_bg = bg("#5d517c")
 local blank = { " ", "0" }
-local state_icons = {
-  working = { "", fg("#7dc4e4") },
-  blocked = alert_icon("!", "#eed49f"),
-  done = alert_icon("✓", "#a6da95"),
+local working_icon = { "", fg("#8aadf4") }
+local alert_icons = {
+  blocked = alert_icon("!", "#f5a97f"),
+  done = alert_icon("✓", "#10b981"),
   error = alert_icon("×", "#ed8796"),
 }
 
@@ -176,13 +175,14 @@ function M.draw(pane, entry, data)
     end
     local number = index <= 9 and index .. " " or "  "
     local title = agent.title ~= "" and agent.title or "Untitled"
-    local alert = state_icons[agent.alert]
+    local alert = alert_icons[agent.alert] or blank
     add_line({
-      state_icons[agent.state] or blank,
+      agent.state == "working" and working_icon or alert,
       blank,
       { number, subtext },
-      { string.format("%-6s ", agent.provider), provider_colors[agent.provider] or provider_colors.default },
-      { title, alert and alert.underline or "0", is_title = true },
+      provider_icons[agent.provider] or blank,
+      blank,
+      { title, alert.underline or "0", is_title = true },
     }, agent.id)
     local title_line = #lines
     if not grouped then
