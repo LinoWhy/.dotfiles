@@ -218,10 +218,12 @@ local function sync_tab(window, state, tab, is_active)
   if entry and not entry.pane then
     return -- Another callback is inside pane:split for this tab.
   end
-  local should_open = is_active and state.open
+  local cols = tab:get_size().cols
+  local should_open = is_active and state.open and cols > 64
   if not entry and not should_open then
     return
   end
+  local width = math.max(18, math.min(28, (cols - 1) // 5))
   local sidebar, work_pane = find_panes(tab, entry)
   if not sidebar then
     if not (should_open and work_pane) then
@@ -231,7 +233,7 @@ local function sync_tab(window, state, tab, is_active)
     state.tabs[tab_key] = { work = work_pane:pane_id() }
     local ok, split_result = pcall(work_pane.split, work_pane, {
       direction = "Left",
-      size = 28,
+      size = width,
       domain = "DefaultDomain",
       cwd = wezterm.home_dir,
       args = { input_script },
@@ -253,7 +255,7 @@ local function sync_tab(window, state, tab, is_active)
   if work_pane and entry.work ~= work_pane:pane_id() then
     entry.work = work_pane:pane_id()
   end
-  if not state.open or not work_pane then
+  if not should_open or not work_pane then
     if is_active and work_pane and tab:active_pane():pane_id() == sidebar:pane_id() then
       work_pane:activate()
     end
@@ -263,7 +265,23 @@ local function sync_tab(window, state, tab, is_active)
       entry.sent = true
     end
   elseif is_active and not entry.sent then
-    state.active_tab = tab_id
+    if entry.tab_cols ~= cols or state.active_tab ~= tab_id then
+      -- perform_action can yield to update-status before the split moves.
+      state.active_tab, entry.tab_cols = tab_id, cols
+      local delta = width - sidebar:get_dimensions().cols
+      if delta ~= 0 then
+        -- With nested splits, AdjustPaneSize moves the divider nearest the active pane.
+        local restore = #tab:panes() > 2 and tab:active_pane()
+        if restore then
+          sidebar:activate()
+        end
+        local direction = delta > 0 and "Right" or "Left"
+        window:perform_action(wezterm.action.AdjustPaneSize({ direction, math.abs(delta) }), sidebar)
+        if restore then
+          restore:activate()
+        end
+      end
+    end
     if follow(window, entry) then
       redraw(window)
     else
@@ -412,8 +430,7 @@ local function handle_input(window, entry, input)
 end
 
 function M.jump_to_number(window, number)
-  local state = wezterm.GLOBAL[window_key(window)]
-  if state and state.open then
+  if live_entry(window, window:active_tab()) then
     local agent = data.agents and data.agents[number]
     return agent and jump_from_list(window, agent)
   end
@@ -437,7 +454,7 @@ local function update_status(window, pane)
   local tab = window:active_tab()
   local tab_id = tab and tab:tab_id()
   local entry = state.open and tab_id == state.active_tab and state.tabs[tostring(tab_id)]
-  local sidebar = entry and entry.pane and wezterm.mux.get_pane(entry.pane)
+  local sidebar = entry and entry.pane and not entry.sent and wezterm.mux.get_pane(entry.pane)
   -- Moving a split divider doesn't emit window-resized.
   local size = sidebar and sidebar:get_dimensions()
   if not size or size.cols ~= entry.cols or size.viewport_rows ~= entry.rows then
