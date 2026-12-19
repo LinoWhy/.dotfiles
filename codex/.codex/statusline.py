@@ -74,6 +74,8 @@ def render(state):
     if effort and not name.lower().endswith(f" {effort.lower()}"):
         name = re.sub(rf"\s*\({re.escape(effort)}\)$", "", name, flags=re.I)
         name += f" {effort}"
+    if tier := model.get("service_tier_display_name"):
+        name += f" {tier.lower()}"
     field(name, "cyan")
     field(thread.get("name"))
     cwd = thread.get("workspace", {}).get("cwd")
