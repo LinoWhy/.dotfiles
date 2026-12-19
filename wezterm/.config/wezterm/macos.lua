@@ -6,6 +6,7 @@ function M.setup(config)
   config.freetype_load_flags = "NO_HINTING" -- avoid font changed slightly on selection
   config.window_decorations = "RESIZE"
   config.native_macos_fullscreen_mode = true
+  table.insert(config.keys, { key = "v", mods = "CMD", action = wezterm.action.PasteFrom("Clipboard") })
   require("ime").setup(config)
 end
 
