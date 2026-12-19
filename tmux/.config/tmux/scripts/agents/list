@@ -4,37 +4,27 @@ set -eu
 script_dir=$(dirname "$0")
 snapshot=$(
     sep=$(printf '\034')
-    tmux list-panes -a -F "#{pane_id}${sep}#{pane_pid}${sep}#{pane_current_command}${sep}#{session_id}${sep}#{pane_current_path}${sep}#{@agent_picker_starred}${sep}#{pane_program_state}" |
+    tmux -u list-panes -a -F "#{pane_id}${sep}#{pane_pid}${sep}#{pane_tty}${sep}#{session_id}${sep}#{pane_current_path}${sep}#{@agent_picker_starred}${sep}#{pane_program_state}${sep}#{pane_title}" |
         awk -F "$sep" 'BEGIN { OFS = "\t" }
-        NF == 7 {
-            gsub(/[\t\r\n]/, " ", $3)
+        NF == 8 {
+            sub(/^\/dev\//, "", $3)
             gsub(/[\t\r\n]/, " ", $5)
-            sub(/^.*\//, "", $3)
-            sub(/^-/, "", $3)
-            print "pane", $1, $2, tolower($3), $4, $5, $6, $7
+            gsub(/[\t\r\n]/, " ", $8)
+            print "pane", $1, $2, $3, $4, $5, $6, $7, $8
         }'
 
-    LC_ALL=C ps -axo pid=,ppid=,lstart=,comm= |
+    LC_ALL=C ps -axo pid=,ppid=,tty=,lstart=,comm= |
         awk 'BEGIN { OFS = "\t" }
-        NF >= 8 {
-            command = $8
-            for (i = 9; i <= NF; i++) command = command " " $i
-            sub(/^.*\//, "", command)
-            sub(/^-/, "", command)
-            print "process", $1, $2, tolower(command), $7 "-" $4 "-" $5 "-" $6
+        NF >= 9 {
+            sub(/^.*\//, "", $NF)
+            print "process", $1, $2, tolower($NF), $8 "-" $5 "-" $6 "-" $7, $3
         }'
 )
 
-tab=$(printf '\t')
 {
     printf '%s\n' "$snapshot"
-    case "$snapshot" in
-        *"${tab}codex${tab}"*) printf '%s\n' "$snapshot" | "$script_dir/list-panes" codex ;;
-    esac
+    printf '%s\n' "$snapshot" | awk -f "$script_dir/codex-antigravity.awk"
     printf '%s\n' "$snapshot" | "$script_dir/claude"
-    case "$snapshot" in
-        *"${tab}antigravity${tab}"*) printf '%s\n' "$snapshot" | "$script_dir/list-panes" antigravity ;;
-    esac
 } | awk -F '\t' 'BEGIN { OFS = "\t" }
     $1 == "pane"    { session[$2] = $5; cwd[$2] = $6; saved[$2] = $7; state[$2] = $8; next }
     $1 == "process" { started[$2] = $5; next }

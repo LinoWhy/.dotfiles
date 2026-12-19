@@ -24,7 +24,13 @@
 
 ## Codex
 
-在 `config.toml` 中添加以下配置：
+用 Stow 安装 `codex` 后，注册显示每周剩余额度和重置倒计时的本地状态栏。
+
+```sh
+codex mcp add codex-statusline -- python3 -u "$HOME/.codex/statusline.py"
+```
+
+在 `~/.codex/config.toml` 中用 `status_line_provider` 选中该服务。用 `terminal_title` 把线程标题传给 tmux，供 WezTerm 侧边栏读取。
 
 ```toml
 [tui]
@@ -32,19 +38,25 @@ notifications = false
 notification_method = "osc9"
 status_line = ["model-with-reasoning", "thread-title", "current-dir", "five-hour-limit", "weekly-limit"]
 status_line_use_colors = true
+status_line_provider = { server = "codex-statusline", tool = "statusline" }
+terminal_title = ["thread-title"]
 screen_reader_detection_done = true
 theme = "catppuccin-macchiato"
-alternate_screen = "always"
+alternate_screen = "never"
 ```
 
 ## Antigravity CLI
 
-`~/.gemini/antigravity-cli/settings.json`
+在 `~/.gemini/antigravity-cli/settings.json` 中用 `jq` 把会话标题传给 tmux。
 
 ```json
 {
-  "altScreenMode": "always",
-  "notifications": false
+  "altScreenMode": "never",
+  "notifications": false,
+  "title": {
+    "type": "command",
+    "command": "jq -r '.conversation_title // \"Untitled\"'"
+  }
 }
 ```
 
