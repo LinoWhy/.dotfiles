@@ -118,6 +118,9 @@ local function parse_agents(host, output, agents, agent_ids)
       first = first or target
     end
   end
+  if not first then
+    return
+  end
   for _, row in ipairs(agent_rows) do
     local pane_id, session_id, provider, title, cwd, owner_key, saved_key, state = table.unpack(row)
     local display_path = cwd
@@ -235,7 +238,7 @@ end
 
 function M.jump(window, agent)
   local target = agent.location
-  local pane = target and wezterm.mux.get_pane(target.pane)
+  local pane = wezterm.mux.get_pane(target.pane)
   if not pane then
     return false
   end

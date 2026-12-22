@@ -11,7 +11,6 @@ local alert_states = { done = true, blocked = true, error = true }
 local pins_during_scan
 local next_poll
 local input_script = wezterm.config_dir .. "/agent_sidebar/forward_input.sh"
-local no_client = "No matching tmux client"
 local moves = { j = 1, k = -1, ["\27[B"] = 1, ["\27[A"] = -1 }
 
 local function window_key(window)
@@ -163,14 +162,11 @@ local function scan_agents()
   for _, window in ipairs(wezterm.gui.gui_windows()) do
     follow(window, live_entry(window, window:active_tab()))
   end
-  local selected = agents_by_id[data.selected]
-  if not selected then
+  if not agents_by_id[data.selected] then
     data.selected = agents[1] and agents[1].id
     data.first = 1
   end
-  if data.notice ~= no_client or not selected or selected.location then
-    data.notice = nil
-  end
+  data.notice = nil
   redraw()
   return source.details(agents, data.details)
 end
@@ -354,7 +350,7 @@ local function jump_from_list(window, agent)
   data.selected = agent.id
   local ok, jumped = pcall(jump, window, agent)
   if not (ok and jumped) then
-    data.notice = agent.location and "Jump failed" or no_client
+    data.notice = "Jump failed"
   end
   redraw(window)
   return ok and jumped
