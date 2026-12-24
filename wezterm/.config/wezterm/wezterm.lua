@@ -163,6 +163,7 @@ local keys = {
   -- quick select
   { key = "Q", mods = "SHIFT|CTRL", action = wezterm.action_callback(quick_select) },
 }
+c.enable_kitty_keyboard = true
 
 for number = 1, 9 do
   table.insert(keys, {
