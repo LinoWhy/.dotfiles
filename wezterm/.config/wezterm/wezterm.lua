@@ -9,7 +9,6 @@ local platform_modules = {
 }
 local platform = require(platform_modules[wezterm.target_triple])
 local switch_ime = platform.switch_ime
-local tmux_windows = require("tmux_windows")
 local agent_sidebar = require("agent_sidebar")
 agent_sidebar.setup()
 
@@ -193,8 +192,6 @@ c.quick_select_patterns = {
   "'[^']+'", -- double quote included
   "(?<=\\()[^()]+(?=\\))", -- parentheses
 }
-
--- tmux_windows.setup(c)
 
 -- Platform specific settings
 platform.setup(c)
