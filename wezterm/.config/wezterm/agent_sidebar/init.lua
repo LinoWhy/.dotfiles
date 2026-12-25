@@ -8,7 +8,7 @@ local data = { grouped = true, details = {}, agent_ids = {} }
 local agents_by_id = {}
 local alert_prefix = "agent_sidebar_alert_"
 local alert_states = { done = true, blocked = true, error = true }
-local pins_during_scan
+local scanning = false
 local next_poll
 local input_script = wezterm.config_dir .. "/agent_sidebar/forward_input.sh"
 local moves = { j = 1, k = -1, ["\27[B"] = 1, ["\27[A"] = -1 }
@@ -62,15 +62,6 @@ local function redraw(origin)
   for _, window in ipairs(wezterm.mux.all_windows()) do
     if not origin or window:window_id() ~= origin:window_id() then
       draw(window)
-    end
-  end
-end
-
-local function apply_stars(agents, changes)
-  for _, agent in ipairs(agents) do
-    local starred = changes[agent.pin_key]
-    if starred ~= nil then
-      agent.starred = starred
     end
   end
 end
@@ -134,14 +125,12 @@ local function follow(window, entry)
     entry.work = focused
   end
 
-  local ids = data.agent_ids[entry.work]
-  local tmux_pane = pane and pane:get_user_vars().tmux_pane
-  local active = ids and ids[tmux_pane]
+  local active, subpane = source.current(pane, data.agent_ids)
   -- Discovering an agent during a scan doesn't mean the user entered its pane.
-  if active and not browsing and data.focused_pane and (focus_changed or tmux_pane ~= data.tmux_pane) then
+  if active and not browsing and data.focused_pane and (focus_changed or subpane ~= data.subpane) then
     mark_read(active)
   end
-  data.focused_pane, data.tmux_pane = focused, tmux_pane
+  data.focused_pane, data.subpane = focused, subpane
   local selected = not browsing and active or data.selected
   if focus_changed or active ~= data.active or selected ~= data.selected then
     data.active, data.selected = active, selected
@@ -151,12 +140,15 @@ end
 
 local function scan_agents()
   local agents, agent_ids = source.scan()
+  local interval = 5
   agents_by_id = {}
   for _, agent in ipairs(agents) do
     agents_by_id[agent.id] = agent
     update_alert(agent)
+    if agent.state == "working" then
+      interval = 2
+    end
   end
-  apply_stars(agents, pins_during_scan)
   view.sort_agents(agents, data.grouped)
   data.agents, data.agent_ids = agents, agent_ids
   for _, window in ipairs(wezterm.gui.gui_windows()) do
@@ -168,11 +160,12 @@ local function scan_agents()
   end
   data.notice = nil
   redraw()
-  return source.details(agents, data.details)
+  local details, needs_redraw = source.details(agents, data.details)
+  return details, needs_redraw, interval
 end
 
 local function refresh()
-  if pins_during_scan then
+  if scanning then
     return
   end
   -- Idle windows can stop emitting update-status. Only the latest timer may poll.
@@ -188,12 +181,11 @@ local function refresh()
     end
   end
   next_poll = poll
-  -- A scan can return a snapshot taken before a pin finished writing.
-  pins_during_scan = {}
+  scanning = true
   wezterm.time.call_after(0, function()
-    local ok, details, needs_redraw = pcall(scan_agents)
-    pins_during_scan = nil
-    wezterm.time.call_after(5, poll)
+    local ok, details, needs_redraw, interval = pcall(scan_agents)
+    scanning = false
+    wezterm.time.call_after(interval or 5, poll)
     if ok then
       data.details = details
       if needs_redraw then
@@ -329,18 +321,14 @@ function M.toggle(window)
 end
 
 local function jump(window, agent)
-  local pane = window:active_pane()
-  local tmux_pane = pane:get_user_vars().tmux_pane
-  if not source.jump(window, agent) then
+  local ok, changed, subpane = source.jump(window, agent)
+  if not ok then
     return false
   end
-  local target = agent.location.pane
-  if pane:pane_id() ~= target or tmux_pane ~= agent.tmux_pane then
+  if changed then
     mark_read(agent.id)
   end
-  -- The tmux pane update can arrive after WezTerm focuses the target.
-  data.active, data.focused_pane = agent.id, target
-  data.tmux_pane = wezterm.mux.get_pane(target):get_user_vars().tmux_pane
+  data.active, data.focused_pane, data.subpane = agent.id, agent.location.pane, subpane
   return true
 end
 
@@ -414,9 +402,7 @@ local function handle_input(window, entry, input)
   else
     local ok, starred = pcall(source.toggle_star, agent)
     if ok then
-      local changes = pins_during_scan or {}
-      changes[agent.pin_key] = starred
-      apply_stars(data.agents, changes)
+      agent.starred = starred
       view.sort_agents(data.agents, data.grouped)
     else
       data.notice = "Pin failed"

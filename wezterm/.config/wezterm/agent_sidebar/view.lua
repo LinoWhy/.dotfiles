@@ -96,7 +96,8 @@ local function draw_help(entry, data, write_line)
     border(top + height + 1, height < #shortcuts and "╰─ ?/q close  j/k ↕ " or "╰─ ?/q close ", "╯")
   end
   for row = 1, height do
-    local key, label = table.unpack(shortcuts[first + row - 1])
+    local shortcut = shortcuts[first + row - 1]
+    local key, label = shortcut[1], shortcut[2]
     local gap = math.max(1, width - 4 - wezterm.column_width(key) - #label)
     write_line(top + row, {
       { "│ ", "97" },

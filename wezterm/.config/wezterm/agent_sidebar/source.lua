@@ -1,15 +1,20 @@
 local wezterm = require("wezterm")
 
 local M = {}
-local scan_command = [=[
-printf 'home\t%s\t%s\n' "$HOME" "$(command -v starship)"
-tmux -u list-clients -F 'client	#{client_tty}	#{session_id}'
-"$HOME/.config/tmux/scripts/agents/list"
-]=]
+local pin_prefix = "agent_sidebar_pin_"
 
 local function shell_quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
 end
+
+local function read_file(path)
+  local file = assert(io.open(path, "r"))
+  local content = file:read("*a")
+  file:close()
+  return content
+end
+
+local scan_command = "exec sh -ec " .. shell_quote(read_file(wezterm.config_dir .. "/agent_sidebar/scan_tmux.sh"))
 
 local function run_shell(host, command)
   command = "set -e\nunset TMUX\n" .. command
@@ -50,11 +55,15 @@ local function ssh_sockets()
 end
 
 local function hosts()
-  local local_host = { name = "local", panes = {} }
+  local local_host = { name = "local", prefix = "local:", panes = {} }
   local result, by_socket = { local_host }, {}
   local sockets
 
   local function add_pane(pane)
+    local vars = pane:get_user_vars()
+    if vars.agent_sidebar == "1" then
+      return
+    end
     local host = local_host
     local hostname = pane:get_title():match("^ .* @(.+)$")
     local tty
@@ -67,12 +76,12 @@ local function hosts()
       end
       host = by_socket[socket]
       if not host then
-        local name = process.argv[2]:match("^[^-].*") or hostname
-        host = { name = name, socket = socket, panes = {} }
+        local name = (process.argv[2] or ""):match("^[^-].*") or hostname
+        host = { name = name, socket = socket, prefix = socket .. ":", panes = {} }
         by_socket[socket] = host
         table.insert(result, host)
       end
-      tty = pane:get_user_vars().tmux_tty
+      tty = vars.tmux_tty
     else
       tty = pane:get_tty_name()
     end
@@ -89,25 +98,83 @@ local function hosts()
   return result
 end
 
+local function add_agent(agents, host, agent)
+  agent.id = host.prefix .. (agent.tmux_pane or "pane:" .. agent.location.pane)
+  agent.host = host
+  agent.order = #agents + 1
+  agent.pin_key = host.prefix .. agent.owner_key
+  agent.detail_key = host.prefix .. agent.cwd
+  agent.path = agent.cwd
+  local home = host.home
+  if home and home ~= "" and (agent.cwd == home or agent.cwd:sub(1, #home + 1) == home .. "/") then
+    agent.path = "~" .. agent.cwd:sub(#home + 1)
+  end
+  table.insert(agents, agent)
+  return agent.id
+end
+
+local providers = { codex = "codex", antigravity = "agy", claude = "claude" }
+
+local function find_agent(process)
+  if not process then
+    return
+  end
+  local name = (process.executable or ""):match("[^/]+$") or process.name
+  if name == "ssh" or name == "tmux" then
+    return
+  end
+  local provider = providers[name] or providers[process.name]
+  if provider then
+    return process, provider
+  end
+  for _, child in pairs(process.children or {}) do
+    local agent, kind = find_agent(child)
+    if agent then
+      return agent, kind
+    end
+  end
+end
+
+local function local_agent(target)
+  local pane = wezterm.mux.get_pane(target.pane)
+  local process, provider = find_agent(pane and pane:get_foreground_process_info())
+  if not process then
+    return
+  end
+  local cwd = pane:get_current_working_dir()
+  if type(cwd) == "string" and cwd:match("^file:") then
+    cwd = wezterm.url.parse(cwd)
+  end
+  local path = type(cwd) == "string" and cwd or (cwd and cwd.file_path) or process.cwd or ""
+  return {
+    location = target,
+    provider = provider,
+    title = pane:get_title(),
+    cwd = path:gsub("^(.+)/$", "%1"),
+    owner_key = process.pid .. ":" .. (process.start_time or target.pane),
+    state = "",
+  }
+end
+
 local function parse_agents(host, output, agents, agent_ids)
-  host.prefix = (host.socket or "local") .. ":"
-  local home, session_by_tty, agent_rows = nil, {}, {}
+  local session_by_tty, agent_rows = {}, {}
   for line in output:gmatch("[^\n]+") do
     local fields = {}
     for value in (line .. "\t"):gmatch("(.-)\t") do
       table.insert(fields, value)
     end
     if fields[1] == "home" then
-      home = fields[2]
+      host.home = fields[2]
       host.has_starship = fields[3] ~= ""
     elseif fields[1] == "client" then
       session_by_tty[fields[2]] = fields[3]
-    elseif fields[1]:match("^%%%d+$") and #fields >= 7 then
+    elseif fields[1]:match("^%%%d+$") and #fields >= 6 then
       table.insert(agent_rows, fields)
     end
   end
 
   local by_session, first = {}, nil
+  local direct = {}
   local ids = {}
   for _, target in ipairs(host.panes) do
     local session = session_by_tty[target.client]
@@ -116,34 +183,30 @@ local function parse_agents(host, output, agents, agent_ids)
       agent_ids[target.pane] = ids
       by_session[session] = by_session[session] or target
       first = first or target
+    elseif not host.socket then
+      local agent = local_agent(target)
+      if agent then
+        table.insert(direct, agent)
+      end
     end
   end
-  if not first then
-    return
-  end
-  for _, row in ipairs(agent_rows) do
-    local pane_id, session_id, provider, title, cwd, owner_key, saved_key, state = table.unpack(row)
-    local display_path = cwd
-    if cwd == home or cwd:sub(1, #home + 1) == home .. "/" then
-      display_path = "~" .. cwd:sub(#home + 1)
+  if first then
+    for _, row in ipairs(agent_rows) do
+      local pane_id, session_id, provider, title = row[1], row[2], row[3], row[4]
+      local cwd, owner_key, state = row[5], row[6], row[7]
+      ids[pane_id] = add_agent(agents, host, {
+        tmux_pane = pane_id,
+        location = by_session[session_id] or first,
+        provider = provider,
+        title = title,
+        state = state,
+        cwd = cwd,
+        owner_key = owner_key,
+      })
     end
-    ids[pane_id] = host.prefix .. pane_id
-    table.insert(agents, {
-      id = ids[pane_id],
-      order = #agents + 1,
-      host = host,
-      tmux_pane = pane_id,
-      location = by_session[session_id] or first,
-      provider = provider,
-      title = title,
-      state = state,
-      cwd = cwd,
-      path = display_path,
-      detail_key = host.prefix .. cwd,
-      pin_key = host.prefix .. owner_key,
-      owner_key = owner_key,
-      starred = owner_key ~= "" and saved_key == owner_key,
-    })
+  end
+  for _, agent in ipairs(direct) do
+    agent_ids[agent.location.pane] = { direct = add_agent(agents, host, agent) }
   end
 end
 
@@ -153,14 +216,22 @@ function M.scan()
     local ok, output = pcall(run_shell, host, scan_command)
     if ok then
       parse_agents(host, output, agents, agent_ids)
-    elseif not host.socket
-      and not output:match("^no server running on ")
-      and not output:match("^error connecting to .+ %(No such file or directory%)")
-    then
+    elseif not host.socket then
       error(output)
     end
   end
+  for _, agent in ipairs(agents) do
+    agent.starred = agent.owner_key ~= "" and wezterm.GLOBAL[pin_prefix .. agent.pin_key] == true
+  end
   return agents, agent_ids
+end
+
+function M.current(pane, agent_ids)
+  if pane then
+    local ids = agent_ids[pane:pane_id()]
+    local subpane = pane:get_user_vars().tmux_pane
+    return ids and (ids.direct or ids[subpane]), subpane
+  end
 end
 
 local function parse_git(head, status)
@@ -242,7 +313,19 @@ function M.jump(window, agent)
   if not pane then
     return false
   end
-  run_shell(agent.host, "tmux switch-client -c " .. shell_quote(target.client) .. " -t " .. shell_quote(agent.tmux_pane))
+  local changed = window:active_pane():pane_id() ~= target.pane
+  if agent.tmux_pane then
+    changed = changed or pane:get_user_vars().tmux_pane ~= agent.tmux_pane
+    run_shell(
+      agent.host,
+      "tmux switch-client -c " .. shell_quote(target.client) .. " -t " .. shell_quote(agent.tmux_pane)
+    )
+  else
+    local live = local_agent(target)
+    if not live or live.owner_key ~= agent.owner_key then
+      return false
+    end
+  end
   local target_window = pane:window()
   local other_window = window:window_id() ~= target_window:window_id()
   if other_window then
@@ -252,23 +335,15 @@ function M.jump(window, agent)
   if other_window then
     target_window:gui_window():focus()
   end
-  return true
+  return true, changed, pane:get_user_vars().tmux_pane
 end
 
 function M.toggle_star(agent)
   assert(agent.owner_key ~= "")
-  local result = run_shell(agent.host, ([=[
-pane=%s
-key=%s
-if [ "$(tmux display-message -p -t "$pane" '#{@agent_picker_starred}')" = "$key" ]; then
-    tmux set-option -p -t "$pane" -u @agent_picker_starred
-    echo 0
-else
-    tmux set-option -p -t "$pane" @agent_picker_starred "$key"
-    echo 1
-fi
-]=]):format(shell_quote(agent.tmux_pane), shell_quote(agent.owner_key)))
-  return result == "1\n"
+  local key = pin_prefix .. agent.pin_key
+  local starred = not wezterm.GLOBAL[key]
+  wezterm.GLOBAL[key] = starred or nil
+  return starred
 end
 
 return M
