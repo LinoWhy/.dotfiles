@@ -1,5 +1,6 @@
 alias bsh='env -i HOME="$HOME" TERM="$TERM" bash'
 alias cat='bat -p'
+alias codex='env -u WEZTERM_VERSION -u WEZTERM_EXECUTABLE -u WEZTERM_PANE TERM_PROGRAM=Alacritty codex'
 alias f='fzf'
 alias fdd='fd --hidden --no-ignore'
 alias g='git'

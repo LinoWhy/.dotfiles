@@ -29,6 +29,17 @@ wezterm.on("user-var-changed", function(_, _, name, value)
   end
 end)
 
+wezterm.on("open-uri", function(window, _, uri)
+  if uri:find("^file:") then
+    local url = wezterm.url.parse(uri)
+    local path = url and url.file_path
+    if path and #path > 0 then
+      window:copy_to_clipboard(path, "Clipboard")
+    end
+    return false
+  end
+end)
+
 local function tab_action(action)
   return wezterm.action_callback(function(window, pane)
     window:perform_action(action, pane)
