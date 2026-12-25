@@ -10,7 +10,7 @@ Locate relevant notes and source records in the knowledge base specified by the 
 
 ## Search and Verify
 
-1. Break the question into topic, subject, time, or version constraints. Use `rg --files` to inspect relevant directories, then `rg -n` to search terms, aliases, and key implementation names.
+1. Break the question into topic, subject, time, or version constraints, then search relevant directories, terms, aliases, and key implementation names.
 2. Read the full relevant passages around matches, following internal links and attachments as needed. Inspect images when explaining them; do not infer their conclusions from filenames.
 3. If notes are insufficient, consult existing source records and environment instructions, then read the original documents or code within the task's scope. Attribute any supplementary external material, and honor requests to search locally only. Missing, inaccessible, or unread material does not count as verified.
 4. Check dates, versions, applicability, and whether a record describes a historical project plan. Preserve conflicting findings and differences in conditions. Do not treat past conclusions as current status or choices for a specific platform as universal requirements.
