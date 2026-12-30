@@ -23,8 +23,10 @@ local provider_icons = {
 local subtext = fg("#b8c0e0") -- Macchiato Subtext1
 local heading_style = "1;" .. subtext
 local help_bg = bg("#363a4f") -- Macchiato Surface0
-local active_bg = bg("#434f72")
-local selected_bg = bg("#5d517c")
+local active_bg = bg("#4d5d84") -- Macchiato Blue at 40% over Base
+local active_fg = fg("#eff1f5")
+local selected_style = bg("#b7bdf8") .. ";" .. fg("#181926")
+local inactive_tab_style = fg("#a5adcb")
 local blank = { " ", "0" }
 local working_icon = { "", fg("#8aadf4") }
 local alert_icons = {
@@ -109,7 +111,7 @@ local function draw_help(entry, data, write_line)
   return first
 end
 
-function M.draw(pane, entry, data)
+function M.draw(pane, entry, data, tab_title)
   local size = pane:get_dimensions()
   local pane_rows = size.viewport_rows
   entry.cols, entry.rows = size.cols, pane_rows
@@ -119,21 +121,16 @@ function M.draw(pane, entry, data)
   local selection = data.focused_pane == entry.pane and data.selected
 
   local lines = {}
-  local function add_line(segments, agent_id)
-    local background
-    if agent_id and agent_id == selection then
-      background = selected_bg
-    elseif agent_id and agent_id == data.active then
-      background = active_bg
-    end
+  local function add_line(segments, agent_id, style)
+    local background = style or (agent_id and agent_id == data.active and active_bg)
     table.insert(lines, { segments = segments, agent_id = agent_id, background = background })
   end
 
-  local function add_heading(prefix, label)
+  local function heading(prefix, label)
     local rule = string.rep("─", size.cols - wezterm.column_width(prefix .. label) - 1)
-    add_line({ { prefix, "33" }, { label, heading_style }, { " " .. rule, "90" } })
+    return { { prefix, "33" }, { label, heading_style }, { " " .. rule, "90" } }
   end
-  add_heading("★ ", "PINNED")
+  add_line(heading("★ ", "PINNED"))
 
   local function add_details(agent, indent, agent_id)
     local detail_width = size.cols - #indent
@@ -168,23 +165,28 @@ function M.draw(pane, entry, data)
       add_line({})
     end
     if new_host then
-      add_heading("", agent.host.name:upper())
+      add_line(heading("", agent.host.name:upper()))
     end
     if new_directory then
       directory_start = #lines + 1
       add_details(agent, "")
     end
+    local active = agent.id == data.active
     local number = index <= 9 and index .. " " or "  "
     local title = agent.title ~= "" and agent.title or "Untitled"
     local alert = alert_icons[agent.alert] or blank
+    local title_style = active and active_fg or "0"
+    if alert.underline then
+      title_style = title_style .. ";" .. alert.underline
+    end
     add_line({
       agent.state == "working" and working_icon or alert,
       blank,
-      { number, subtext },
+      { number, active and active_fg or subtext },
       provider_icons[agent.provider] or blank,
       blank,
-      { title, alert.underline or "0", is_title = true },
-    }, agent.id)
+      { title, title_style, is_title = true },
+    }, agent.id, agent.id == selection and selected_style)
     local title_line = #lines
     if not grouped then
       add_details(agent, detail_indent, agent.id)
@@ -245,6 +247,17 @@ function M.draw(pane, entry, data)
     write_line(row, line.segments, line.background)
     row_agents[row] = line.agent_id or ""
   end
+  local window = pane:window()
+  local tabs = window:tabs_with_info()
+  local top = body_rows - #tabs
+  if top >= #lines + 2 then
+    write_line(top, heading("", "TABS"))
+    for index, info in ipairs(tabs) do
+      local label = "  " .. tab_title(window, info.tab)
+      local style = info.is_active and active_fg or inactive_tab_style
+      write_line(top + index, { { label, style, is_title = true } }, info.is_active and active_bg)
+    end
+  end
   if data.notice then
     write_line(pane_rows, { { data.notice, "31" } })
   end
@@ -256,7 +269,7 @@ function M.draw(pane, entry, data)
     entry.frame = frame
     pane:inject_output(frame)
     -- inject_output updates the terminal buffer without requesting a repaint.
-    pane:window():gui_window():perform_action(wezterm.action.Nop, pane)
+    window:gui_window():perform_action(wezterm.action.Nop, pane)
   end
   return top_line
 end

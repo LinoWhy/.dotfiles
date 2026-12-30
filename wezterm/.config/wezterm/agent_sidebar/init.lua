@@ -44,12 +44,21 @@ local function live_entry(window, tab)
   end
 end
 
+local function tab_title(window, tab)
+  local title = tab:get_title()
+  if title ~= "" then
+    return title
+  end
+  local _, work = find_panes(tab, live_entry(window, tab))
+  return work and work:get_title() or ""
+end
+
 local function redraw(origin)
   local function draw(window)
     local entry = live_entry(window, window:active_tab())
     local sidebar = entry and wezterm.mux.get_pane(entry.pane)
     if sidebar then
-      local first = view.draw(sidebar, entry, data)
+      local first = view.draw(sidebar, entry, data, tab_title)
       if window == origin then
         data.first, data.help_first = first, entry.help_top
       end
@@ -273,7 +282,7 @@ local function sync_tab(window, state, tab, is_active)
     if follow(window, entry) then
       redraw(window)
     else
-      view.draw(sidebar, entry, data)
+      view.draw(sidebar, entry, data, tab_title)
     end
     if not next_poll then
       refresh()
